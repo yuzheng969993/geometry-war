@@ -64,6 +64,6 @@ func _process(delta: float) -> void:
 		for k in burst:
 			var off := (float(k) - float(burst - 1) * 0.5) * 0.11
 			game.call("spawn_bullet", global_position + d.rotated(off) * 10.0,
-					d.rotated(off), dmg)
+					d.rotated(off), dmg, 0)
 	else:
 		fire_t = 0.2

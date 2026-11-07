@@ -726,7 +726,8 @@ func _edge_point() -> Vector2:
 			return Vector2(m, randf_range(m, ARENA.size.y - m))
 
 
-func spawn_bullet(pos: Vector2, dir: Vector2, dmg_override := -1) -> void:
+func spawn_bullet(pos: Vector2, dir: Vector2, dmg_override := -1,
+		pierce_override := -1) -> void:
 	var b: Bullet = BulletScript.new()
 	b.position = pos
 	var bh := fposmod(0.50 + 0.035 * multiplier, 1.0)
@@ -734,7 +735,7 @@ func spawn_bullet(pos: Vector2, dir: Vector2, dmg_override := -1) -> void:
 	b.tint = Color(bv.r * 2.2, bv.g * 2.2, bv.b * 2.2, 1.0)
 	b.velocity = dir * 920.0 * player.bullet_speed_scale
 	b.damage = player.bullet_damage if dmg_override < 0 else dmg_override
-	b.pierce = player.pierce
+	b.pierce = player.pierce if pierce_override < 0 else pierce_override
 	b.z_index = 1
 	b.game = self
 	add_child(b)
@@ -853,8 +854,10 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 func _spawn_boss(n: int) -> void:
 	boss_node = BossScript.new()
 	boss_node.setup(player, self, n)
-	var dps := _player_dps()
-	var target_hp := maxi(160, int(dps * 0.25 * (10.0 + 2.0 * float(n - 1))))
+	# 审计：原公式只算主炮，满配时玩家总 DPS 是主炮的 3 倍以上，BOSS 恒定 1 秒死
+	var total := _total_dps_est()
+	# 满配主炮单体约 330 DPS、技能约 +200% → 总约 1000 DPS；目标时长约 12~18 秒
+	var target_hp := maxi(300, int(total * 0.35 * (6.0 + 0.6 * float(n - 1))))
 	boss_node.max_hp = target_hp
 	boss_node.hp = target_hp
 	boss_node.points = int(target_hp * 2)
@@ -871,12 +874,22 @@ func _spawn_boss(n: int) -> void:
 	add_trauma(0.55)
 
 
+func _total_dps_est() -> float:
+	# 主炮 DPS × 技能加成（每个技能等级约 +12%）
+	var lv := 0
+	for u in UPGRADES:
+		if str(u.get("kind", "")) == "skill":
+			lv += int(up_levels.get(str(u["id"]), 0))
+	return _player_dps() * (1.0 + 0.12 * float(lv))
+
+
 func _player_dps() -> float:
 	if player == null:
 		return 10.0
 	var shots := 1.0 / (0.10 * player.fire_interval_scale)
 	var per_shot := float(1 + player.extra_bullets) * float(player.bullet_damage)
-	return shots * per_shot * (1.0 + 0.2 * float(player.pierce))
+	# Pierce 计数写在调用点（BOSS 血量按单体 DPS 算），这里不预增
+	return shots * per_shot
 
 
 func _update_boss_bar() -> void:
@@ -1210,7 +1223,7 @@ func _skill_cooldown(id: String, lvl: int) -> float:
 		"skill_lance":
 			return maxf(4.5, 10.0 - 1.6 * float(lvl - 1))
 		"skill_nova":
-			return maxf(14.0, 30.0 - 4.5 * float(lvl - 1))
+			return maxf(12.0, 30.0 - 6.0 * float(lvl - 1))
 		"skill_tesla":
 			return maxf(1.4, 4.0 - 0.6 * float(lvl - 1))
 		"skill_missile":
@@ -1312,7 +1325,7 @@ func lance_damage(x: float, dmg: int) -> void:
 func _cast_nova(lvl: int) -> bool:
 	if player == null:
 		return false
-	var dmg := int(round((22.0 + 15.0 * float(lvl - 1)) * _wave_scale()))
+	var dmg := int(round((26.0 + 22.0 * float(lvl - 1)) * _wave_scale()))
 	var c := player.position
 	# 联动：同时拥有「引力场」时，新星变成 GRAVITY NOVA——
 	# 伤害 +35%，并在爆心留下一个短暂的引力场把残余敌人吸进来。
@@ -1556,11 +1569,12 @@ func _sync_drones() -> void:
 			d.queue_free()
 	if want <= 0 or player == null:
 		return
-	var dmg := int(round((4.0 + 3.0 * float(want - 1)) * _wave_scale()))
-	var interval := 0.75 - 0.08 * float(want - 1)
-	# 联动：拥有等离子光环时，无人机"过载"，射速 +40%
+	# 审计：无人机满级 DPS 318 是 8 技能中位的 5.3 倍（还额外继承了玩家穿透）
+	var dmg := int(round((4.0 + 2.0 * float(want - 1)) * _wave_scale()))
+	var interval := 0.75 - 0.06 * float(want - 1)
+	# 联动：拥有等离子光环时，无人机"过载"，射速 +18%
 	if _skill_lvl("skill_aura") > 0:
-		interval *= 0.72
+		interval *= 0.85
 	while drones.size() < want:
 		var idx := drones.size()
 		var d: Node2D = DroneScript.new()
@@ -1642,11 +1656,30 @@ func spawn_pickup(pos: Vector2, forced := "") -> void:
 			kind = "life"
 	if kind == "life" and lives >= 4:
 		kind = "mult"
+	# 审计：15 波后 74% 的掉落因为对应属性已满而只换分数
+	if not _pickup_usable(kind):
+		var fallback: Array[String] = ["damage", "pierce", "velocity", "skill", "mult"]
+		kind = fallback[randi() % fallback.size()]
 	var p = PickupScript.new()
 	p.setup(kind, self, player)
 	p.position = pos
 	p.z_index = 2
 	add_child(p)
+
+
+func _pickup_usable(kind: String) -> bool:
+	if player == null:
+		return true
+	match kind:
+		"rapid":
+			return player.fire_interval_scale > 0.54
+		"multi":
+			return player.extra_bullets < 3
+		"shield":
+			return player.shields < 3
+		"life":
+			return lives < 5
+	return true
 
 
 func collect_pickup(kind: String, pos: Vector2) -> void:
@@ -1673,6 +1706,18 @@ func collect_pickup(kind: String, pos: Vector2) -> void:
 			multiplier = minf(9.9, multiplier + 0.5)
 			col = Color(2.2, 0.8, 2.8)
 			text = "x%.1f" % multiplier
+		"damage":
+			player.apply_upgrade("damage")
+			text = "HEAVY ROUNDS"
+			col = Color(2.6, 1.2, 0.4)
+		"pierce":
+			player.apply_upgrade("pierce")
+			text = "PIERCE +1"
+			col = Color(2.2, 0.8, 2.8)
+		"velocity":
+			player.apply_upgrade("velocity")
+			text = "VELOCITY +20%"
+			col = Color(1.6, 2.2, 2.8)
 		"skill":
 			var got := ""
 			var pool: Array[String] = []

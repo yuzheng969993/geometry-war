@@ -38,6 +38,15 @@ func setup(k: String, g: Node, p: Node2D) -> void:
 		"mult":
 			color = Color(2.2, 0.8, 2.8)
 			letter = "x"
+		"damage":
+			color = Color(2.6, 1.2, 0.4)
+			letter = "D"
+		"pierce":
+			color = Color(2.2, 0.8, 2.8)
+			letter = "P"
+		"velocity":
+			color = Color(1.6, 2.2, 2.8)
+			letter = "V"
 		"skill":
 			color = Color(1.6, 2.4, 1.2)
 			letter = "K"

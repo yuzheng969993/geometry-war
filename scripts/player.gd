@@ -368,9 +368,9 @@ func apply_upgrade(id: String) -> void:
 		"multi":
 			extra_bullets = mini(extra_bullets + 1, 3)
 		"damage":
-			bullet_damage += 1
+			bullet_damage = mini(bullet_damage + 1, 4)
 		"pierce":
-			pierce += 1
+			pierce = mini(pierce + 1, 3)
 		"speed":
 			speed_scale = minf(1.6, speed_scale * 1.10)
 		"shield":
@@ -378,7 +378,7 @@ func apply_upgrade(id: String) -> void:
 		"magnet":
 			magnet_range = minf(420.0, magnet_range * 1.5)
 		"velocity":
-			bullet_speed_scale += 0.2
+			bullet_speed_scale = minf(bullet_speed_scale + 0.2, 1.8)
 
 
 func add_shield() -> void:

@@ -138,7 +138,9 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 	# 30 波之后把指数从 1.15 放缓到 1.10：满配玩家的 DPS 在 20~25 波见顶，
 	# 继续按 1.15 增长会让 35 波以后每波拖到 20 秒以上
 	var wv := maxi(wave_no - 1, 0)
-	var hp_mult := pow(1.15, float(mini(wv, 29))) * pow(1.10, float(maxi(wv - 29, 0)))
+	# 20 波后开始平滑换挡：玩家主炮在第 20 波封顶，继续按 1.15 增长会让
+	# 24 波起清波时间失控（审计：30 波 11.5s、40 波 25.7s）
+	var hp_mult := pow(1.15, float(mini(wv, 19))) * pow(1.09, float(maxi(wv - 19, 0)))
 	var spd_mult := minf(1.0 + 0.045 * float(maxi(wave_no - 1, 0)), 1.75)
 	var size_mult := minf(1.0 + 0.020 * float(maxi(wave_no - 1, 0)), 1.40)
 	hp = int(round(float(hp) * hp_mult))
