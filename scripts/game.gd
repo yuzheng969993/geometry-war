@@ -797,7 +797,7 @@ func start_wave() -> void:
 			_spawn_boss(wave / 5)
 		return
 	# 波次协议：每 4 波（非 BOSS）二选一，只作用于本波
-	if wave % 4 == 0 and wave % 5 != 0:
+	if wave % 4 == 0 and wave % 5 != 0 and wave >= 8:
 		await _show_protocol_draft()
 	# 特殊波次：每 7 波精英波、每 11 波宝箱波（不覆盖 BOSS 波）
 	elite_wave = (wave % 7 == 0 and wave % 5 != 0) and not proto_no_elite
@@ -1452,9 +1452,9 @@ func _owned_lvl(id: String) -> int:
 
 func _slot_cap() -> int:
 	# 技能槽解锁：开局 2，清波 4 后 3，清波 9 后 4
-	if wave >= 10:
+	if wave >= 8:
 		return 4
-	if wave >= 5:
+	if wave >= 3:
 		return 3
 	return 2
 
