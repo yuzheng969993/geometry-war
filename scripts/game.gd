@@ -23,6 +23,8 @@ const WellScript := preload("res://scripts/well.gd")
 const HazardScript := preload("res://scripts/hazard.gd")
 const TitleScript := preload("res://scripts/title.gd")
 const SAVE_PATH := "user://geometry_war.cfg"
+const SKILL_CD_IDS := ["skill_lance", "skill_nova", "skill_tesla", "skill_missile",
+		"skill_well", "skill_mine"]
 
 const UPGRADES := [
 	{"id": "rapid", "title": "RAPID FIRE", "desc": "射速 +18%", "max": 5,
@@ -82,6 +84,7 @@ var dust_node: CPUParticles2D
 var enemies: Array[Node] = []
 var bullets: Array = []
 var hazards: Array = []
+var ebullets: Array = []
 var wave := 0
 var score := 0
 var multiplier := 1.0
@@ -100,6 +103,7 @@ var drones: Array = []
 var skill_hud_t := 0.0
 var music_t := 0.0
 var aura_tick := 0.0
+var aura_flash := 0.0
 var plasma_ring: Line2D
 var autoplay := false
 
@@ -209,10 +213,12 @@ func _ready() -> void:
 		bench_mode = true
 		_bench_scene()
 	# 调试/自动化参数直接开局；正常启动先过标题界面
+	if not bench_mode:
+		_apply_meta_perks()
 	var show_title := _has_arg("--title") or OS.get_cmdline_user_args().is_empty()
 	if show_title and not bench_mode:
 		var t: CanvasLayer = TitleScript.new()
-		t.setup(_load_best())
+		t.setup(_load_best(), _load_best_wave(), _meta_perk_summary())
 		t.started.connect(_on_title_started)
 		add_child(t)
 		if hud != null:
@@ -412,18 +418,18 @@ func _setup_hud() -> void:
 	combo_label = _mk_label(Vector2(1010, 50), Vector2(244, 26), 16,
 			Color(2.4, 1.2, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
 	combo_label.visible = false
-	lives_label = _mk_label(Vector2(26, 670), Vector2(420, 30), 20,
-			Color(0.5, 1.8, 2.2), HORIZONTAL_ALIGNMENT_LEFT)
+	lives_label = _mk_label(Vector2(26, 668), Vector2(300, 28), 18,
+			Color(0.5, 1.0, 1.2), HORIZONTAL_ALIGNMENT_LEFT)
 	announce_label = _mk_label(Vector2(0, 270), Vector2(1280, 170), 52,
 			Color(0.5, 2.2, 2.6), HORIZONTAL_ALIGNMENT_CENTER)
 	announce_label.modulate.a = 0.0
-	hint_label = _mk_label(Vector2(0, 646), Vector2(1280, 26), 16,
-			Color(0.35, 1.0, 1.2, 0.75), HORIZONTAL_ALIGNMENT_CENTER)
+	hint_label = _mk_label(Vector2(0, 672), Vector2(1280, 24), 15,
+			Color(0.35, 1.0, 1.2, 0.70), HORIZONTAL_ALIGNMENT_CENTER)
 	hint_label.text = "WASD / ARROWS  MOVE   ·   AUTO-FIRE   ·   WAVE CLEAR → UPGRADE"
-	stats_label = _mk_label(Vector2(720, 662), Vector2(534, 34), 15,
-			Color(0.45, 1.5, 1.9, 0.95), HORIZONTAL_ALIGNMENT_RIGHT)
-	skills_label = _mk_label(Vector2(16, 604), Vector2(600, 30), 15,
-			Color(1.6, 0.9, 1.9, 0.95), HORIZONTAL_ALIGNMENT_LEFT)
+	stats_label = _mk_label(Vector2(700, 606), Vector2(554, 28), 15,
+			Color(0.45, 1.0, 1.2, 0.95), HORIZONTAL_ALIGNMENT_RIGHT)
+	skills_label = _mk_label(Vector2(16, 606), Vector2(670, 28), 14,
+			Color(1.0, 0.75, 1.0, 0.95), HORIZONTAL_ALIGNMENT_LEFT)
 	toast_label = _mk_label(Vector2(0, 556), Vector2(1280, 40), 26,
 			Color(0.6, 2.2, 2.6), HORIZONTAL_ALIGNMENT_CENTER)
 	toast_label.modulate.a = 0.0
@@ -477,6 +483,9 @@ func _mk_label(pos: Vector2, size: Vector2, font_size: int, color: Color,
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", font_size)
+	# 小字用 LDR 颜色：HDR 通道会超过泛光阈值，把 15/16px 的字糊成毛边
+	if font_size <= 20:
+		color = Color(minf(color.r, 1.0), minf(color.g, 1.0), minf(color.b, 1.0), color.a)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color(0.0, 0.03, 0.06, 1.0))
 	l.add_theme_constant_override("outline_size", 6)
@@ -512,8 +521,8 @@ func _process(delta: float) -> void:
 	arena_node.set_heat(1.0 if boss_active else 0.0)
 	if env_ref != null:
 		var heat_mult := clampf((multiplier - 1.0) / 8.9, 0.0, 1.0)
-		env_ref.glow_intensity = 0.38 + 0.14 * heat_mult
-		env_ref.glow_strength = 0.72 + 0.08 * heat_mult
+		env_ref.glow_intensity = 0.38 + 0.03 * heat_mult
+		env_ref.glow_strength = 0.72 + 0.02 * heat_mult
 	if dust_node != null:
 		dust_node.speed_scale = 1.0 + 0.25 * clampf(multiplier - 1.0, 0.0, 8.9)
 	if player != null:
@@ -540,7 +549,7 @@ func _process(delta: float) -> void:
 			_update_hud()
 	if kill_clock > 2.2 and multiplier > 1.0:
 		multiplier = maxf(1.0, multiplier - 0.70 * delta)
-		_update_hud()
+		mark_hud()
 
 	if state != "wave":
 		return
@@ -641,7 +650,7 @@ func start_wave() -> void:
 	var treasure := wave % 11 == 0
 	spawn_left = mini(12 + wave * 3, 56)
 	if elite_wave:
-		spawn_left = int(float(spawn_left) * 0.8)
+		spawn_left = int(float(spawn_left) * 0.62)
 	wave_burst = true
 	spawn_delay = 1.1
 	wave_label.text = "WAVE  %d" % wave
@@ -688,7 +697,7 @@ func _spawn_enemy() -> void:
 		pool.append("layer")
 		pool.append("gunner")
 	var kind: String = pool[randi() % pool.size()]
-	var elite := elite_wave and randf() < 0.65
+	var elite := elite_wave and randf() < 0.5
 	if not elite and wave >= 3:
 		elite = randf() < clampf(0.05 + 0.025 * float(wave - 3), 0.0, 0.28)
 	var e: Enemy = EnemyScript.new()
@@ -766,6 +775,17 @@ func _physics_process(_delta: float) -> void:
 			bucket.append(e)
 	if grid.is_empty():
 		return
+	# 敌方弹幕：手动判定（BOSS 波几十颗时 Area2D 的宽相/窄相很贵）
+	if player != null and player.alive and player.invuln <= 0.0:
+		var pr := 14.0
+		for b in ebullets:
+			if not is_instance_valid(b):
+				continue
+			var rr: float = float(b.radius) + pr
+			if player.position.distance_squared_to(b.position) < rr * rr:
+				player_hit()
+				b.queue_free()
+				break
 	# 布场危险区：手动判定，避免再给每个危险区挂一个 Area2D
 	if player != null and player.alive:
 		for h in hazards:
@@ -816,7 +836,8 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 	e.damage(b.damage, b.velocity.normalized())
 	Fx.burst(self, b.position, Color(0.9, 2.2, 2.6), 12, 260.0, 4.2,
 			b.velocity.normalized(), 70.0, true)
-	Fx.ring(self, b.position, Color(0.9, 2.2, 2.6), 26.0, 0.20, 4, 6.0)
+	if Fx.budget("fx_ring") < 12:
+		Fx.ring(self, b.position, Color(0.9, 2.2, 2.6), 26.0, 0.20, 4, 6.0)
 	# 命中不再抖屏：每秒几十次累积会让画面持续颤动（花眼的主因）
 	add_grid_ripple(b.position, 0.40, 0.45)
 	# 连杀越高音高越高：给出"越打越热"的听觉反馈
@@ -869,7 +890,7 @@ func _update_boss_bar() -> void:
 
 
 func spawn_enemy_bullet(pos: Vector2, dir: Vector2, speed := 210.0) -> void:
-	_spawn_enemy_bullet.call_deferred(pos, dir * speed)
+	_spawn_enemy_bullet(pos, dir * speed)
 
 
 func spawn_hazard(pos: Vector2, col: Color, dur := 5.0) -> void:
@@ -882,6 +903,10 @@ func spawn_hazard(pos: Vector2, col: Color, dur := 5.0) -> void:
 
 func remove_hazard(h: Node) -> void:
 	hazards.erase(h)
+
+
+func remove_enemy_bullet(b: Node) -> void:
+	ebullets.erase(b)
 
 
 func spawn_debris(pos: Vector2, points: PackedVector2Array, color: Color,
@@ -921,6 +946,7 @@ func _spawn_enemy_bullet(pos: Vector2, vel: Vector2) -> void:
 	b.velocity = vel
 	b.z_index = 1
 	add_child(b)
+	ebullets.append(b)
 
 
 func spawn_minions_near(pos: Vector2, count: int) -> void:
@@ -1149,7 +1175,7 @@ func _game_over() -> void:
 	punch(0.08)
 	announce("GAME OVER\nPRESS  [R]  TO RESTART", Color(2.6, 0.5, 0.6), 9999.0)
 	Sfx.play("gameover")
-	_save_best()
+	_save_progress()
 
 
 func _skill_lvl(id: String) -> int:
@@ -1163,8 +1189,7 @@ func _wave_scale() -> float:
 func _tick_skills(delta: float) -> void:
 	if player == null:
 		return
-	for id in ["skill_lance", "skill_nova", "skill_tesla", "skill_missile",
-			"skill_well", "skill_mine"]:
+	for id in SKILL_CD_IDS:
 		var lvl := _skill_lvl(id)
 		if lvl <= 0:
 			continue
@@ -1464,8 +1489,8 @@ func _sync_aura(delta: float) -> void:
 	if plasma_ring == null:
 		plasma_ring = Line2D.new()
 		plasma_ring.closed = true
-		plasma_ring.width = 1.4
-		plasma_ring.default_color = Color(1.8, 0.6, 2.6, 0.28)
+		plasma_ring.width = 1.0
+		plasma_ring.default_color = Color(1.8, 0.6, 2.6, 0.10)
 		plasma_ring.antialiased = true
 		plasma_ring.z_index = 1
 		add_child(plasma_ring)
@@ -1477,14 +1502,20 @@ func _sync_aura(delta: float) -> void:
 			var a := TAU * float(i) / 8.0
 			pts.append(Vector2(cos(a), sin(a)) * r)
 		plasma_ring.points = pts
-	plasma_ring.visible = true
 	plasma_ring.position = player.position
 	plasma_ring.rotation += delta * 0.9
+	# 光环不再常驻显示：只在真的灼烧到敌人时闪一下，避免战机外面永远套着八边形
+	if aura_flash > 0.0:
+		aura_flash -= delta
+		plasma_ring.visible = true
+	else:
+		plasma_ring.visible = false
 	aura_tick -= delta
 	if aura_tick <= 0.0:
 		aura_tick = 0.35
 		var dmg := int(round((2.0 + 2.0 * float(lvl - 1)) * _wave_scale()))
 		if _damage_radius(player.position, r, dmg) > 0:
+			aura_flash = 0.09
 			Fx.ring(self, player.position, Color(1.8, 0.6, 2.6, 0.9), r, 0.22, 8, 1.2)
 
 
@@ -1751,6 +1782,9 @@ func _show_upgrade_draft() -> void:
 		announce_tween.kill()
 	announce_label.modulate.a = 0.0
 	toast_label.modulate.a = 0.0
+	# 卡面自带深色遮罩，但 0.82 挡不住 HUD，直接隐藏更干净
+	if hud != null:
+		hud.visible = false
 	upgrade_ui.show_cards(cards)
 	get_tree().paused = true
 	if _has_arg("--autopick"):
@@ -1765,6 +1799,8 @@ func _show_upgrade_draft() -> void:
 func _on_upgrade_chosen(id: String) -> void:
 	if get_tree().paused:
 		get_tree().paused = false
+	if hud != null:
+		hud.visible = true
 	var before := int(up_levels.get(id, 0))
 	up_levels[id] = before + 1
 	_apply_upgrade(id)
@@ -1954,6 +1990,66 @@ func _on_title_started() -> void:
 	if hud != null:
 		hud.visible = true
 	start_wave()
+
+
+func _load_best_wave() -> int:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return 0
+	return int(cfg.get_value("progress", "best_wave", 0))
+
+
+func _save_progress() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	var best := int(cfg.get_value("score", "best", 0))
+	if score > best:
+		cfg.set_value("score", "best", score)
+	if wave > int(cfg.get_value("progress", "best_wave", 0)):
+		cfg.set_value("progress", "best_wave", wave)
+	cfg.set_value("progress", "runs", int(cfg.get_value("progress", "runs", 0)) + 1)
+	cfg.save(SAVE_PATH)
+
+
+func _meta_perk_summary() -> String:
+	var bw := _load_best_wave()
+	var parts: Array[String] = []
+	if bw >= 8:
+		parts.append("+1 SHIP")
+	if bw >= 15:
+		parts.append("+10% RATE")
+	if bw >= 22:
+		parts.append("FREE SKILL")
+	if parts.is_empty():
+		return "REACH WAVE 8 TO UNLOCK PERKS"
+	return "  ·  ".join(parts)
+
+
+func _apply_meta_perks() -> void:
+	# 局外成长：历史最高波次解锁起始加成，按档位生效（不需要额外商店 UI）
+	var bw := _load_best_wave()
+	var override := _arg_value("--metabest=")
+	if override != "":
+		bw = int(override)
+	var perks: Array[String] = []
+	if bw >= 8:
+		lives += 1
+		perks.append("+1 SHIP")
+	if bw >= 15 and player != null:
+		player.fire_interval_scale *= 0.90
+		perks.append("+10% RATE")
+	if bw >= 22:
+		var pool: Array[String] = []
+		for u in UPGRADES:
+			if str(u.get("kind", "")) == "skill":
+				pool.append(str(u["id"]))
+		if not pool.is_empty():
+			var sid: String = pool[randi() % pool.size()]
+			up_levels[sid] = int(up_levels.get(sid, 0)) + 1
+			perks.append("FREE " + sid.trim_prefix("skill_").to_upper())
+	if not perks.is_empty():
+		toast("META  " + "  ".join(perks), Color(1.8, 1.4, 2.8))
+		print("META perks: ", ", ".join(perks))
 
 
 func _load_best() -> int:

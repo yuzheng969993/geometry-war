@@ -149,8 +149,8 @@ func _build() -> void:
 		sp.append(Vector2(cos(a), sin(a)) * 28.0)
 	shield_ring.points = sp
 	shield_ring.closed = true
-	shield_ring.width = 1.3
-	shield_ring.default_color = Color(0.5, 1.6, 2.8, 0.35)
+	shield_ring.width = 1.0
+	shield_ring.default_color = Color(0.5, 1.6, 2.8, 0.12)
 	shield_ring.visible = false
 	visuals.add_child(shield_ring)
 
@@ -227,13 +227,20 @@ func _physics_process(delta: float) -> void:
 			var dist := d.length()
 			if dist < 240.0 and dist > 1.0:
 				move += d.normalized() * (1.0 - dist / 240.0) * 1.8
-		for hz in get_tree().get_nodes_in_group("hazard"):
+		for hz in game.ebullets:
 			if not is_instance_valid(hz):
 				continue
 			var d2: Vector2 = position - hz.position
 			var dist2 := d2.length()
 			if dist2 < 170.0 and dist2 > 1.0:
 				move += d2.normalized() * (1.0 - dist2 / 170.0) * 2.6
+		for hz in game.hazards:
+			if not is_instance_valid(hz):
+				continue
+			var d3: Vector2 = position - hz.position
+			var dist3 := d3.length()
+			if dist3 < 150.0 and dist3 > 1.0:
+				move += d3.normalized() * (1.0 - dist3 / 150.0) * 2.2
 		if move.length() > 0.01:
 			dir = move.normalized()
 
@@ -270,10 +277,13 @@ func _physics_process(delta: float) -> void:
 		if absf(angle_difference(rotation, desired)) < AIM_TOLERANCE:
 			_shoot()
 
-	# 复活时敌人可能已经和飞船重叠，area_entered 不会再触发一次，这里补一层轮询。
-	if invuln <= 0.0:
-		for area in get_overlapping_areas():
-			if area.is_in_group("enemy"):
+	# 与敌人重叠判定：直接量敌人列表，比每帧向物理服务器查询 Area2D 重叠便宜
+	if invuln <= 0.0 and game != null:
+		for e in game.enemies:
+			if not is_instance_valid(e):
+				continue
+			var rr: float = float(e.get("radius")) * 0.85 + 13.0
+			if position.distance_squared_to(e.position) < rr * rr:
 				game.player_hit()
 				break
 
@@ -306,7 +316,7 @@ func _process(delta: float) -> void:
 		visuals.modulate.a = 1.0
 
 	if shields > 0 and shield_ring != null:
-		shield_ring.modulate.a = 0.55 + 0.25 * sin(blink_t * 6.0)
+		shield_ring.modulate.a = 0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.006)
 	if aura != null and aura.visible:
 		aura.rotation += delta * 1.4
 

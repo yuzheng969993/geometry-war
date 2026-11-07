@@ -30,6 +30,10 @@ var spiral_angle := 0.0
 var body: Line2D
 var aura: Line2D
 var sigil: Node2D
+var _arg_log := false
+var _arg_wall := false
+var _arg_charge := false
+var _arg_field := false
 var charge_state := 0
 var charge_t := 0.0
 var charge_dir := Vector2.DOWN
@@ -53,6 +57,11 @@ func setup(p: Node2D, g: Node, n: int) -> void:
 
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	_arg_log = "--bosslog" in args
+	_arg_wall = "--bosswall" in args
+	_arg_charge = "--bosscharge" in args
+	_arg_field = "--bossfield" in args
 	add_to_group("enemy")
 	collision_layer = 2
 	collision_mask = 0
@@ -129,7 +138,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if phase >= 3:
 		field_cd -= delta
-		if "--bossfield" in OS.get_cmdline_user_args():
+		if _arg_field:
 			field_cd = minf(field_cd, 0.05)
 		if field_state == 1:
 			field_t -= delta
@@ -143,7 +152,7 @@ func _physics_process(delta: float) -> void:
 			field_state = 1
 			field_t = 4.2
 			Sfx.play("laser")
-			if "--bosslog" in OS.get_cmdline_user_args():
+			if _arg_log:
 				print("BOSS FIELD axis=%d" % field_axis)
 			queue_redraw()
 
@@ -180,9 +189,9 @@ func _physics_process(delta: float) -> void:
 	if attack_cd <= 0.0:
 		attack_cd = maxf(0.90, 2.1 - 0.18 * float(phase) - 0.05 * float(level))
 		var pick := randi() % 5
-		if "--bosswall" in OS.get_cmdline_user_args():
+		if _arg_wall:
 			pick = 3
-		elif "--bosscharge" in OS.get_cmdline_user_args():
+		elif _arg_charge:
 			pick = 2
 		match pick:
 			0:
@@ -270,7 +279,7 @@ func _start_charge() -> void:
 	charge_dir = (target.position - position).normalized()
 	charge_state = 1
 	charge_t = 0.65
-	if "--bosslog" in OS.get_cmdline_user_args():
+	if _arg_log:
 		print("BOSS CHARGE at t=%.1f" % t)
 	Fx.ring(game, position, color, radius * 1.9, 0.55, 6, 3.4)
 	Fx.starburst(game, position, color, 10, radius * 1.6, 0.4)
@@ -282,7 +291,7 @@ func _wall() -> void:
 	wall_gap = 1 + randi() % 6
 	wall_state = 1
 	wall_t = 0.55
-	if "--bosslog" in OS.get_cmdline_user_args():
+	if _arg_log:
 		print("BOSS WALL WARN gap=%d" % wall_gap)
 	Sfx.play("laser")
 

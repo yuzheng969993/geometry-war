@@ -58,7 +58,11 @@ func _process(delta: float) -> void:
 	heat = move_toward(heat, target_heat, delta * 1.2)
 	for r in ripples:
 		r["age"] += delta
-	ripples = ripples.filter(func(r): return r["age"] < float(r["dur"]))
+	var ri := ripples.size() - 1
+	while ri >= 0:
+		if float(ripples[ri]["age"]) >= float(ripples[ri]["dur"]):
+			ripples.remove_at(ri)
+		ri -= 1
 	if cpu_mode:
 		redraw_tick += 1
 		if redraw_tick % 2 == 0:

@@ -21,11 +21,13 @@ static var _budget_stale := 0
 
 
 static var _args := {}
+static var _args_loaded := false
 static var _bolt_next := 0
 
 
 static func flag(name: String) -> bool:
-	if _args.is_empty():
+	if not _args_loaded:
+		_args_loaded = true
 		for a in OS.get_cmdline_user_args():
 			_args[a] = true
 	return _args.has(name)
@@ -212,8 +214,9 @@ static func _burst_budget(parent: Node, g: String) -> int:
 	# 密集射击时这一项能占 1ms+
 	var now_ms := Time.get_ticks_msec()
 	if _budget_stale < now_ms:
+		var tree := parent.get_tree() if parent.is_inside_tree() else null
 		for key in ["fx_burst", "fx_debris", "fx_bolt", "fx_ring"]:
-			_budget[key] = parent.get_tree().get_nodes_in_group(key).size() if parent.is_inside_tree() else 0
+			_budget[key] = tree.get_node_count_in_group(key) if tree != null else 0
 		_budget_stale = now_ms + 33
 	return _budget.get(g, 0)
 

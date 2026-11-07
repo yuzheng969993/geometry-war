@@ -9,6 +9,7 @@ var arm := 0.45
 var life := 16.0
 var color := Color(2.4, 1.6, 0.5)
 var t := 0.0
+var check_t := 0.0
 
 
 func setup(g: Node, pos: Vector2, damage: int, col: Color) -> void:
@@ -49,6 +50,10 @@ func _process(delta: float) -> void:
 	if life <= 0.0:
 		queue_free()
 		return
+	check_t -= delta
+	if check_t > 0.0:
+		return
+	check_t = 0.1
 	var e = game.call("nearest_enemy", position, 48.0)
 	if e != null:
 		game.call("mine_boom", position, dmg)

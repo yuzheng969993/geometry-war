@@ -6,12 +6,16 @@ extends CanvasLayer
 signal started
 
 var best := 0
+var best_wave := 0
+var perks_text := ""
 var prompt: Label
 var t := 0.0
 
 
-func setup(best_score: int) -> void:
+func setup(best_score: int, wave_no := 0, perks := "") -> void:
 	best = best_score
+	best_wave = wave_no
+	perks_text = perks
 
 
 func _ready() -> void:
@@ -45,7 +49,7 @@ func _ready() -> void:
 	add_child(sub)
 
 	var best_label := Label.new()
-	best_label.text = "BEST   %06d" % best
+	best_label.text = "BEST   %06d        BEST WAVE   %d" % [best, best_wave]
 	best_label.position = Vector2(0, 360)
 	best_label.size = Vector2(1280, 34)
 	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -61,6 +65,16 @@ func _ready() -> void:
 	prompt.add_theme_font_size_override("font_size", 26)
 	prompt.add_theme_color_override("font_color", Color(1.4, 2.4, 2.8))
 	add_child(prompt)
+
+	if perks_text != "":
+		var perk_label := Label.new()
+		perk_label.text = "META  ·  " + perks_text
+		perk_label.position = Vector2(0, 404)
+		perk_label.size = Vector2(1280, 28)
+		perk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		perk_label.add_theme_font_size_override("font_size", 18)
+		perk_label.add_theme_color_override("font_color", Color(1.6, 1.2, 2.4))
+		add_child(perk_label)
 
 	var hint := Label.new()
 	hint.text = "WASD / ARROWS  MOVE     ·     AUTO-FIRE     ·     WAVE CLEAR → CHOOSE UPGRADE"

@@ -1,4 +1,4 @@
-extends Area2D
+extends Node2D
 
 # 敌方弹幕：Boss 发射，命中玩家造成一次伤害。
 
@@ -8,18 +8,11 @@ const ARENA := Rect2(0.0, 0.0, 1280.0, 720.0)
 var velocity := Vector2.ZERO
 var game: Node
 var life := 4.0
+var radius := 7.0
 
 
 func _ready() -> void:
 	add_to_group("hazard")
-	collision_layer = 4
-	collision_mask = 1
-	var cs := CollisionShape2D.new()
-	var sh := CircleShape2D.new()
-	sh.radius = 6.0
-	cs.shape = sh
-	add_child(cs)
-	area_entered.connect(_on_area_entered)
 
 	var pts := PackedVector2Array([
 		Vector2(0.0, -8.0), Vector2(6.0, 0.0),
@@ -49,7 +42,6 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 
 
-func _on_area_entered(area: Area2D) -> void:
-	if area.is_in_group("player"):
-		game.player_hit()
-		queue_free()
+func _exit_tree() -> void:
+	if game != null and game.has_method("remove_enemy_bullet"):
+		game.call("remove_enemy_bullet", self)
