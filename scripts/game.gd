@@ -24,6 +24,17 @@ const HazardScript := preload("res://scripts/hazard.gd")
 const TitleScript := preload("res://scripts/title.gd")
 const PauseScript := preload("res://scripts/pause_menu.gd")
 const SAVE_PATH := "user://geometry_war.cfg"
+const PROTOCOLS := [
+	{"id": "proto_horde", "title": "HORDE", "desc": "本波敌人 +35%
+击杀不再掉道具", "color": Color(2.6, 0.8, 0.6)},
+	{"id": "proto_gold", "title": "GOLD RUSH", "desc": "本波分数 +60%
+但敌人不掉道具", "color": Color(2.6, 2.0, 0.4)},
+	{"id": "proto_glass", "title": "GLASS CANNON", "desc": "本波你的伤害 +50%
+敌人移速 +15%", "color": Color(2.4, 0.6, 2.2)},
+	{"id": "proto_bulwark", "title": "BULWARK", "desc": "本波敌人血量 +30%
+掉落上限 +3", "color": Color(0.6, 1.8, 2.6)},
+]
+
 const SKILL_CD_IDS := ["skill_lance", "skill_nova", "skill_tesla", "skill_missile",
 		"skill_well", "skill_mine"]
 
@@ -104,6 +115,12 @@ var peak_mult := 1.0
 var up_levels := {}
 var draft_count_next := 3
 var drops_wave := 0
+var proto_hp_mul := 1.0
+var proto_speed_mul := 1.0
+var proto_dmg_mul := 1.0
+var proto_score_mul := 1.0
+var proto_spawn_mul := 1.0
+var proto_drop_cap := 8
 var elite_wave := false
 var skill_cd := {}
 var drones: Array = []
@@ -217,6 +234,8 @@ func _ready() -> void:
 	var sw := _arg_value("--startwave=")
 	if sw != "":
 		wave = maxi(int(sw) - 1, 0)
+	if _has_arg("--prototest"):
+		_protocol_test()
 	if _has_arg("--laststandtest"):
 		_last_stand_test()
 	if _has_arg("--pausetest"):
@@ -699,6 +718,12 @@ func start_wave() -> void:
 	state = "wave"
 	wave_hits = 0
 	drops_wave = 0
+	proto_hp_mul = 1.0
+	proto_speed_mul = 1.0
+	proto_dmg_mul = 1.0
+	proto_score_mul = 1.0
+	proto_spawn_mul = 1.0
+	proto_drop_cap = 8
 	laser_cd = 3.5
 	if wave % 5 == 0:
 		spawn_left = 0
@@ -710,10 +735,14 @@ func start_wave() -> void:
 		if state == "wave":
 			_spawn_boss(wave / 5)
 		return
+	# 波次协议：每 4 波（非 BOSS）二选一，只作用于本波
+	if wave % 4 == 0 and wave % 5 != 0:
+		await _show_protocol_draft()
 	# 特殊波次：每 7 波精英波、每 11 波宝箱波（不覆盖 BOSS 波）
 	elite_wave = (wave % 7 == 0 and wave % 5 != 0)
 	var treasure := wave % 11 == 0
 	spawn_left = mini(12 + wave * 3, 56)
+	spawn_left = int(float(spawn_left) * proto_spawn_mul)
 	if elite_wave:
 		spawn_left = int(float(spawn_left) * 0.62)
 	wave_burst = true
@@ -774,6 +803,8 @@ func _spawn_enemy() -> void:
 	var e: Enemy = EnemyScript.new()
 	e.setup(kind, player, self, wave, elite)
 	e.position = _edge_point()
+	e.hp = maxi(1, int(round(float(e.hp) * proto_hp_mul)))
+	e.speed *= proto_speed_mul
 	add_child(e)
 	e.killed.connect(_on_enemy_killed)
 	enemies.append(e)
@@ -781,7 +812,17 @@ func _spawn_enemy() -> void:
 		Fx.ring(self, e.position, e.color, 70.0, 0.45)
 		Fx.burst(self, e.position, e.color, 12, 120.0, 2.5)
 		Fx.shockwave(self, e.position, 0.025, 0.55, 0.50)
-		toast("ELITE INBOUND", e.color)
+		# 精英词缀播报：让玩家在出场时就建立威胁预期
+		var affix := str(e.get("affix"))
+		match affix:
+			"armored":
+				toast("ARMORED ELITE", Color(0.85, 0.95, 1.15))
+			"swift":
+				toast("SWIFT ELITE", Color(1.6, 2.4, 1.2))
+			"volatile":
+				toast("VOLATILE ELITE", Color(2.6, 1.0, 0.5))
+			_:
+				toast("ELITE INBOUND", e.color)
 
 
 func _edge_point() -> Vector2:
@@ -912,6 +953,7 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 		hit_dmg *= 2
 	if last_stand_t > 0.0:
 		hit_dmg *= 2
+	hit_dmg = maxi(1, int(round(float(hit_dmg) * proto_dmg_mul)))
 	e.damage(hit_dmg, b.velocity.normalized())
 	Fx.burst(self, b.position, Color(0.9, 2.2, 2.6), 12, 260.0, 4.2,
 			b.velocity.normalized(), 70.0, true)
@@ -1107,7 +1149,7 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 	arena_node.add_ripple(pos, 2.2 if is_boss else 1.0)
 	var old_mult := multiplier
 	multiplier = minf(9.9, multiplier + 0.06)
-	var gain := int(round(float(points) * multiplier))
+	var gain := int(round(float(points) * multiplier * proto_score_mul))
 	score += gain
 	kill_clock = 0.0
 	_popup(pos, "+%d" % gain, color)
@@ -1809,7 +1851,7 @@ func _update_hud() -> void:
 
 func spawn_pickup(pos: Vector2, forced := "") -> void:
 	# 设计案：每波掉落上限 8 个，溢出直接转分数（同时减少同屏拾取节点）
-	if forced == "" and drops_wave >= 8:
+	if forced == "" and drops_wave >= proto_drop_cap:
 		score += 150
 		mark_hud()
 		return
@@ -1985,6 +2027,53 @@ func _roll_upgrades(count: int) -> Array:
 			picked["level"] = int(up_levels.get(str(picked["id"]), 0))
 			out[out.size() - 1] = picked
 	return out
+
+
+func _show_protocol_draft() -> void:
+	var pool := PROTOCOLS.duplicate()
+	pool.shuffle()
+	var cards: Array = []
+	for i in mini(2, pool.size()):
+		var c: Dictionary = pool[i].duplicate()
+		c["max"] = 1
+		c["level"] = 0
+		c["kind"] = "proto"
+		cards.append(c)
+	var picked := ""
+	if autoplay:
+		picked = str(cards[randi() % cards.size()]["id"])
+	else:
+		if hud != null:
+			hud.visible = false
+		upgrade_ui.show_cards(cards, "WAVE %d — CHOOSE A PROTOCOL" % wave)
+		get_tree().paused = true
+		picked = str(await upgrade_ui.chosen)
+		get_tree().paused = false
+		if hud != null:
+			hud.visible = true
+	_apply_protocol(picked)
+
+
+func _apply_protocol(id: String) -> void:
+	match id:
+		"proto_horde":
+			proto_spawn_mul = 1.35
+			proto_drop_cap = 0
+			toast("PROTOCOL  HORDE", Color(2.6, 0.8, 0.6))
+		"proto_gold":
+			proto_score_mul = 1.6
+			proto_drop_cap = 0
+			toast("PROTOCOL  GOLD RUSH", Color(2.6, 2.0, 0.4))
+		"proto_glass":
+			proto_dmg_mul = 1.5
+			proto_speed_mul = 1.15
+			toast("PROTOCOL  GLASS CANNON", Color(2.4, 0.6, 2.2))
+		"proto_bulwark":
+			proto_hp_mul = 1.3
+			proto_drop_cap = 11
+			toast("PROTOCOL  BULWARK", Color(0.6, 1.8, 2.6))
+	if autoplay and _has_arg("--protocollog"):
+		print("PROTOCOL wave=%d %s" % [wave, id])
 
 
 func _on_reroll_requested() -> void:
@@ -2429,6 +2518,11 @@ func _apply_ablation(list: String) -> void:
 			"bullets":
 				if player != null:
 					player.auto_fire = false
+
+
+func _protocol_test() -> void:
+	await get_tree().create_timer(1.2).timeout
+	_show_protocol_draft()
 
 
 func _last_stand_test() -> void:

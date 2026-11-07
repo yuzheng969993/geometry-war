@@ -121,7 +121,7 @@ func _make_card(data: Dictionary, idx: int, w: float) -> Button:
 	# 「选完即满级」或已经满级：金色描边 + MAX 角标。
 	var is_meta := str(data.get("kind", "")) == "meta"
 	# META 卡是一次性开局加成，不属于"升级到满级"，不显示 MAX 角标
-	var maxed := (lvl_now >= max_lvl - 1) and not is_meta
+	var maxed := (lvl_now >= max_lvl - 1) and not is_meta and str(data.get("kind", "")) != "proto"
 	var reaches_max := lvl_now + 1 >= max_lvl
 	var can_light := lvl_now < max_lvl
 
@@ -202,6 +202,9 @@ func _make_card(data: Dictionary, idx: int, w: float) -> Button:
 	if kind == "meta":
 		tag_text = "META"
 		tag_col = Color(0.90, 0.58, 1.0)
+	elif kind == "proto":
+		tag_text = "PROTOCOL"
+		tag_col = Color(1.0, 0.78, 0.36)
 	elif kind == "skill":
 		tag_text = "SKILL"
 		tag_col = Color(0.52, 1.0, 0.72)
@@ -213,7 +216,9 @@ func _make_card(data: Dictionary, idx: int, w: float) -> Button:
 
 	# 等级文字
 	var lv := Label.new()
-	if is_meta:
+	if kind == "proto":
+		lv.text = "THIS WAVE"
+	elif is_meta:
 		lv.text = "START BONUS"
 	elif lvl_now >= max_lvl:
 		lv.text = "Lv %d  ·  MAX" % lvl_now
