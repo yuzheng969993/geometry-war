@@ -214,7 +214,7 @@ func _ready() -> void:
 		_bench_scene()
 	# 调试/自动化参数直接开局；正常启动先过标题界面
 	if not bench_mode:
-		_apply_meta_perks()
+		await _apply_meta_perks()
 	var show_title := _has_arg("--title") or OS.get_cmdline_user_args().is_empty()
 	if show_title and not bench_mode:
 		var t: CanvasLayer = TitleScript.new()
@@ -2076,13 +2076,12 @@ func _apply_meta_perks() -> void:
 	var override := _arg_value("--metabest=")
 	if override != "":
 		bw = int(override)
-	var perks: Array[String] = []
+	# 可选 perks 列表（按解锁档位）
+	var options: Array[Dictionary] = []
 	if bw >= 8:
-		lives += 1
-		perks.append("+1 SHIP")
-	if bw >= 15 and player != null:
-		player.fire_interval_scale *= 0.90
-		perks.append("+10% RATE")
+		options.append({"id": "meta_ship", "title": "EXTRA SHIP", "desc": "起始多 1 条命", "color": Color(2.6, 0.5, 0.9), "kind": "meta"})
+	if bw >= 15:
+		options.append({"id": "meta_rate", "title": "OVERCLOCK", "desc": "射速 +10%", "color": Color(0.4, 2.6, 2.2), "kind": "meta"})
 	if bw >= 22:
 		var pool: Array[String] = []
 		for u in UPGRADES:
@@ -2090,11 +2089,44 @@ func _apply_meta_perks() -> void:
 				pool.append(str(u["id"]))
 		if not pool.is_empty():
 			var sid: String = pool[randi() % pool.size()]
-			up_levels[sid] = int(up_levels.get(sid, 0)) + 1
-			perks.append("FREE " + sid.trim_prefix("skill_").to_upper())
-	if not perks.is_empty():
-		toast("META  " + "  ".join(perks), Color(1.8, 1.4, 2.8))
-		print("META perks: ", ", ".join(perks))
+			options.append({"id": "meta_skill", "title": "FREE SKILL", "desc": sid.trim_prefix("skill_").to_upper() + " +1", "color": Color(1.6, 2.4, 1.2), "skill": sid, "kind": "meta"})
+	if options.is_empty():
+		return
+	# 通过升级卡面给玩家选 1 个
+	var cards: Array = []
+	for o in options:
+		var c: Dictionary = o.duplicate()
+		c["max"] = 1
+		c["level"] = 0
+		cards.append(c)
+	var chosen_id := ""
+	if autoplay:
+		chosen_id = str(cards[randi() % cards.size()]["id"])
+	else:
+		await get_tree().create_timer(0.6, true, false, true).timeout
+		if hud != null:
+			hud.visible = false
+		upgrade_ui.show_cards(cards, "META PROGRESSION — CHOOSE ONE BONUS")
+		get_tree().paused = true
+		chosen_id = str(await upgrade_ui.chosen)
+		get_tree().paused = false
+		if hud != null:
+			hud.visible = true
+	# 应用
+	for o in options:
+		if str(o["id"]) != chosen_id:
+			continue
+		match str(o["id"]):
+			"meta_ship":
+				lives += 1
+			"meta_rate":
+				if player != null:
+					player.fire_interval_scale *= 0.90
+			"meta_skill":
+				up_levels[str(o["skill"])] = int(up_levels.get(str(o["skill"]), 0)) + 1
+		toast("META  " + str(o["title"]), Color(o["color"]))
+		print("META chosen: ", str(o["id"]))
+		break
 
 
 func _load_best() -> int:

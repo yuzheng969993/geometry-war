@@ -47,7 +47,8 @@ func _build() -> void:
 	add_child(hint)
 
 
-func show_cards(list: Array) -> void:
+func show_cards(list: Array, title_text := "WAVE CLEARED — CHOOSE AN UPGRADE") -> void:
+	title.text = title_text
 	cards = list
 	for b in buttons:
 		b.queue_free()
@@ -119,7 +120,12 @@ func _make_card(data: Dictionary, idx: int) -> Button:
 
 	var is_skill := str(data.get("kind", "")) == "skill"
 	var tag := Label.new()
-	tag.text = "SKILL" if is_skill else "STAT"
+	if str(data.get("kind", "")) == "meta":
+		tag.text = "META"
+	elif is_skill:
+		tag.text = "SKILL"
+	else:
+		tag.text = "STAT"
 	tag.position = Vector2(18, 152)
 	tag.size = Vector2(120, 22)
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE

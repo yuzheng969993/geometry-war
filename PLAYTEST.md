@@ -1156,3 +1156,19 @@ Area2D + CollisionShape + 轮廓 Line2D + 填充 Polygon2D + 尾迹 Line2D + 内
 - ≤20px 的 HUD 文字改 LDR（HDR 通道会被 bloom 糊边）。
 - 底部技能行/统计行移到同一行，生命/提示移到另一行，消除文字重叠。
 - 升级界面隐藏 HUD。等离子光环不再常驻，只在灼烧到敌人时闪 0.09s。
+
+---
+
+## 迭代 53 · 2026-11-08：局外成长改成"选 1 个"
+
+原来局外成长是按最高波次**自动发放**（≥8 波 +1 命、≥15 波 +10% 射速、≥22 波随机
+技能 +1），玩家没有选择权。现在改成开局弹出专属的三选一：
+
+- 标题：`META PROGRESSION — CHOOSE ONE BONUS`，卡面标签显示 `META`。
+- 三个 perk 的解锁仍然由历史最高波次决定（8 / 15 / 22 波），但每局只能选 1 个。
+- 与普通强化卡共用同一套卡面组件（新增 `show_cards(list, title_text)`）。
+- 选择期间隐藏 HUD；`--metabest=N` 可模拟任意历史最高波次，
+  `--autoplay` 下自动随机选一个（不会卡在暂停）。
+
+验证：`--metabest=22 --shot=1.6` 截图确认标题/标签/HUD 隐藏；
+`--metabest=22 --autoplay` 输出 `META chosen: meta_skill` 并正常进入第 1 波。
