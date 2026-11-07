@@ -6,6 +6,7 @@ var color := Color(1, 1, 1)
 var max_radius := 90.0
 var dur := 0.55
 var t := 0.0
+var tick := 0
 
 
 func setup(radius: float, col: Color, duration := 0.55) -> void:
@@ -16,7 +17,9 @@ func setup(radius: float, col: Color, duration := 0.55) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	queue_redraw()
+	tick += 1
+	if tick % 2 == 0:
+		queue_redraw()
 	if t >= dur:
 		queue_free()
 

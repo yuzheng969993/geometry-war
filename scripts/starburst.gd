@@ -9,6 +9,7 @@ var rays := 12
 var max_len := 160.0
 var dur := 0.45
 var life := 0.0
+var tick := 0
 var angles: Array[float] = []
 var lens: Array[float] = []
 
@@ -28,7 +29,9 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	life += delta
-	queue_redraw()
+	tick += 1
+	if tick % 2 == 0:
+		queue_redraw()
 	if life >= dur:
 		queue_free()
 
@@ -37,11 +40,18 @@ func _draw() -> void:
 	var t := clampf(life / maxf(dur, 0.001), 0.0, 1.0)
 	var k := 1.0 - pow(1.0 - t, 2.6)
 	var fade := 1.0 - t
+	# 所有射线的颜色/宽度一致 → 合成一次 draw_multiline，
+	# 取代原来每根一次 draw_line（24 根时省 23 次 draw）。
+	var seg := PackedVector2Array()
 	for i in rays:
 		var a := angles[i]
 		var dir := Vector2(cos(a), sin(a))
 		var l := max_len * lens[i] * k
-		var inner := l * 0.42
-		draw_line(dir * inner, dir * l, Color(color.r, color.g, color.b, fade * 0.55), 1.8, false)
-		if rays <= 16:
-			draw_circle(dir * l, 2.2 * fade + 0.4, Color(color.r, color.g, color.b, fade))
+		seg.append(dir * (l * 0.42))
+		seg.append(dir * l)
+	draw_multiline(seg, Color(color.r, color.g, color.b, fade * 0.55), 1.8, false)
+	if rays <= 16:
+		for i in rays:
+			var dir := Vector2(cos(angles[i]), sin(angles[i]))
+			draw_circle(dir * max_len * lens[i] * k, 2.2 * fade + 0.4,
+					Color(color.r, color.g, color.b, fade))

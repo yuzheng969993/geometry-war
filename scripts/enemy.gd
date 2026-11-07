@@ -1,10 +1,12 @@
 extends Area2D
 class_name Enemy
 
-# 三种几何敌人：
+# 几何敌人：
 #   square — 直线逼近，转得欢
 #   tri    — 慢速游走 + 周期性冲刺
 #   penta  — 慢、厚、会绕圈，价值高
+#   shielder — 慢速高血，旋转护盾弧正面减伤 50%
+#   bomber   — 靠近玩家后闪烁 0.8s，自爆造成范围伤害
 
 signal killed(enemy: Node, pos: Vector2, points: int, color: Color)
 
@@ -45,6 +47,28 @@ var layer_cd := 2.0
 var layer_interval := 3.6
 var art_off := false
 var no_aa := false
+
+# —— 波次行为差异 ——
+var dash_gap_min := 0.9        # tri 冲刺间隔（第 20 波后缩短）
+var dash_gap_max := 1.6
+var dash_speed := 600.0
+var shot_speed := 260.0        # gunner 子弹速度（随波次提升）
+
+# —— shielder 护盾 ——
+const SHIELD_HALF := 1.0       # 护盾弧半角（弧度，全弧 ≈115°）
+var shield_angle := 0.0        # 世界空间朝向
+var shield_spin := 1.1         # 旋转角速度 rad/s（每只方向随机）
+var shield_flash := 0.0
+var shield_accum := 0.0        # 被减伤的小数余量，保证长期恰好 50%
+var shield_line: Line2D
+var shield_glow: Line2D
+
+# —— bomber 自爆 ——
+const FUSE_TIME := 0.8
+const FUSE_TRIGGER := 120.0
+var fuse := -1.0               # <0 未点燃
+var blast_radius := 150.0
+var fuse_ring: Line2D
 
 
 func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
@@ -112,12 +136,31 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 			points = 28
 			color = Color(1.3, 2.4, 2.4)
 			spin = 1.3
+		"shielder":
+			hp = 15
+			speed = 55.0
+			radius = 20.0
+			points = 42
+			color = Color(1.65, 2.45, 1.35)
+			spin = 0.35
+		"bomber":
+			hp = 5
+			speed = 112.0
+			radius = 15.0
+			points = 18
+			color = Color(2.6, 0.6, 0.22)
+			spin = 2.6
 
 	match kind:
 		"square":
 			move_pattern = 0
 		"tri":
 			move_pattern = 1
+			# 第 20 波后的"chirp"：冲刺间隔缩短、冲刺更快
+			if wave_no >= 20:
+				dash_gap_min = 0.5
+				dash_gap_max = 0.9
+				dash_speed = 700.0
 		"penta":
 			move_pattern = 2
 		"splitter":
@@ -126,13 +169,25 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 			move_pattern = 4
 		"gunner":
 			move_pattern = 5
-			keep_dist = 250.0
+			# 波次越晚越保持距离，但射速略降、弹速提升（对应"火力压制"）
+			keep_dist = 250.0 + clampf(4.0 * float(maxi(wave_no - 1, 0)), 0.0, 70.0)
+			shot_speed = 260.0 + minf(5.0 * float(wave_no), 140.0)
 		"layer":
 			move_pattern = 4
 			keep_dist = 200.0
 		"weaver":
 			move_pattern = 6
 			keep_dist = 0.0
+		"shielder":
+			move_pattern = 0
+			# 护盾旋转方向随机；波次越高转得略快
+			shield_angle = randf() * TAU
+			shield_spin = (1.05 + minf(0.025 * float(wave_no), 0.5)) \
+					* (-1.0 if randf() < 0.5 else 1.0)
+		"bomber":
+			move_pattern = 0
+			# 自爆半径随波次缓慢增长，10 波内固定 150
+			blast_radius = 150.0 + minf(2.0 * float(maxi(wave_no - 10, 0)), 40.0)
 
 	# —— 随波次成长（指数） ——
 	# 30 波之后把指数从 1.15 放缓到 1.10：满配玩家的 DPS 在 20~25 波见顶，
@@ -151,6 +206,7 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 		speed *= 0.90
 		radius *= 1.30
 		points = int(points * 3)
+		blast_radius *= 1.15
 		color = Color(color.r * 1.35, color.g * 1.35, color.b * 1.35, 1.0)
 
 	# 同种敌人色相微差 + 随波次整体偏移
@@ -207,6 +263,10 @@ func _ready() -> void:
 	add_child(wake_line)
 
 	_build_details()
+	if kind == "shielder":
+		_build_shield()
+	elif kind == "bomber":
+		_build_fuse_ring()
 
 
 	var trail: CPUParticles2D = null
@@ -239,7 +299,7 @@ func _ready() -> void:
 		aura.z_index = -1
 		add_child(aura)
 
-	dash_cd = randf_range(0.6, 1.6)
+	dash_cd = randf_range(dash_gap_min, dash_gap_max)
 
 
 func _star_points() -> PackedVector2Array:
@@ -308,6 +368,21 @@ func _build_details() -> void:
 					Vector2(radius * 0.72, -radius * 0.72), col)
 		"orbiter":
 			_add_poly(detail, 5, radius * 0.40, -PI * 0.5, col)
+		"shielder":
+			# 内层"面甲"：两道斜线汇聚到正面尖端
+			_add_line(detail, Vector2(-radius * 0.40, -radius * 0.52),
+					Vector2(radius * 0.22, 0.0), col)
+			_add_line(detail, Vector2(-radius * 0.40, radius * 0.52),
+					Vector2(radius * 0.22, 0.0), col)
+			_add_line(detail, Vector2(-radius * 0.14, -radius * 0.42),
+					Vector2(-radius * 0.14, radius * 0.42), col)
+		"bomber":
+			# 引信十字 + 内圈，像一颗会走路的雷
+			_add_poly(detail, 6, radius * 0.38, 0.0, col)
+			_add_line(detail, Vector2(-radius * 0.72, 0.0),
+					Vector2(radius * 0.72, 0.0), col)
+			_add_line(detail, Vector2(0.0, -radius * 0.72),
+					Vector2(0.0, radius * 0.72), col)
 	var core := Polygon2D.new()
 	var cp := PackedVector2Array()
 	for i in 10:
@@ -315,6 +390,53 @@ func _build_details() -> void:
 	core.polygon = cp
 	core.color = Color(1.8, 1.8, 2.0, 0.9)
 	detail.add_child(core)
+
+
+func _build_shield() -> void:
+	# 护盾弧：一段约 115° 的亮弧 + 更宽的低透明度辉光。
+	# 弧的点固定在本地 -SHIELD_HALF..+SHIELD_HALF，靠 rotation 补偿实现世界空间朝向。
+	var arc := PackedVector2Array()
+	var r := radius * 1.55
+	var steps := 16
+	for i in steps + 1:
+		var a := -SHIELD_HALF + (2.0 * SHIELD_HALF) * float(i) / float(steps)
+		arc.append(Vector2(cos(a), sin(a)) * r)
+
+	shield_glow = Line2D.new()
+	shield_glow.points = arc
+	shield_glow.width = 7.0
+	shield_glow.default_color = Color(color.r, color.g, color.b, 0.16)
+	shield_glow.antialiased = not no_aa
+	shield_glow.z_index = 1
+	add_child(shield_glow)
+
+	shield_line = Line2D.new()
+	shield_line.points = arc
+	shield_line.width = 3.0
+	shield_line.default_color = Color(color.r * 1.25, color.g * 1.25,
+			color.b * 1.25, 0.95)
+	shield_line.antialiased = not no_aa
+	shield_line.joint_mode = Line2D.LINE_JOINT_ROUND
+	shield_line.z_index = 2
+	add_child(shield_line)
+
+
+func _build_fuse_ring() -> void:
+	# 自爆范围预警圈：点燃后从 35% 半径扩张到完整爆炸半径。
+	var pts := PackedVector2Array()
+	var steps := 44
+	for i in steps:
+		var a := TAU * float(i) / float(steps)
+		pts.append(Vector2(cos(a), sin(a)) * blast_radius)
+	fuse_ring = Line2D.new()
+	fuse_ring.points = pts
+	fuse_ring.closed = true
+	fuse_ring.width = 2.6
+	fuse_ring.default_color = Color(color.r * 1.35, color.g * 0.85, color.b * 0.55, 0.9)
+	fuse_ring.antialiased = not no_aa
+	fuse_ring.z_index = -1
+	fuse_ring.visible = false
+	add_child(fuse_ring)
 
 
 func _shape_points() -> PackedVector2Array:
@@ -325,6 +447,24 @@ func _shape_points() -> PackedVector2Array:
 			Vector2(-radius * 0.18, 0.0),
 			Vector2(-radius * 0.62, -radius * 0.78),
 		])
+	if kind == "shielder":
+		# 扁平六边形重甲：正面是一条平边，方向性只由外圈护盾弧提供
+		return PackedVector2Array([
+			Vector2(radius * 0.92, radius * 0.50),
+			Vector2(0.0, radius * 0.92),
+			Vector2(-radius * 0.92, radius * 0.55),
+			Vector2(-radius * 0.92, -radius * 0.55),
+			Vector2(0.0, -radius * 0.92),
+			Vector2(radius * 0.92, -radius * 0.50),
+		])
+	if kind == "bomber":
+		# 八尖雷：正反半径交替
+		var bp := PackedVector2Array()
+		for i in 8:
+			var ba := TAU * float(i) / 8.0
+			var br := radius if i % 2 == 0 else radius * 0.58
+			bp.append(Vector2(cos(ba), sin(ba)) * br)
+		return bp
 	if kind == "orbiter":
 		return _star_points()
 	if kind == "square" or kind == "penta":
@@ -356,6 +496,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	t += delta
+	if kind == "shielder":
+		shield_angle = fposmod(shield_angle + shield_spin * delta, TAU)
+		if shield_flash > 0.0:
+			shield_flash -= delta
 	if flash > 0.0:
 		flash -= delta
 		var k := clampf(flash / 0.06, 0.0, 1.0)
@@ -376,15 +520,18 @@ func _physics_process(delta: float) -> void:
 	# 按预计算的行为分支（原来是每帧对字符串做 match，50 只敌人 × 60Hz 的无效开销）
 	match move_pattern:
 		0:
-			var sway := dir.orthogonal() * sin(t * 1.6 + phase) * speed * 0.30
-			velocity = velocity.move_toward(dir * speed + sway, 520.0 * delta)
+			var spd0 := speed
+			if kind == "bomber" and fuse >= 0.0:
+				spd0 *= 0.55
+			var sway := dir.orthogonal() * sin(t * 1.6 + phase) * spd0 * 0.30
+			velocity = velocity.move_toward(dir * spd0 + sway, 520.0 * delta)
 		1:
 			var sway2 := dir.orthogonal() * sin(t * 2.1 + phase) * speed * 0.25
 			velocity = velocity.move_toward(dir * speed * 0.7 + sway2, 300.0 * delta)
 			dash_cd -= delta
 			if dash_cd <= 0.0:
-				dash_cd = randf_range(0.9, 1.6)
-				velocity = dir.rotated(randf_range(-0.35, 0.35)) * 600.0
+				dash_cd = randf_range(dash_gap_min, dash_gap_max)
+				velocity = dir.rotated(randf_range(-0.35, 0.35)) * dash_speed
 		2:
 			var wobble := dir.rotated(sin(t * 2.2 + phase) * 0.7)
 			var psway := dir.orthogonal() * sin(t * 0.9 + phase) * speed * 0.30
@@ -413,13 +560,14 @@ func _physics_process(delta: float) -> void:
 			velocity = velocity.move_toward(radial + tangent, 460.0 * delta)
 			shot_cd -= delta
 			if shot_cd <= 0.0 and dist < 620.0:
-				shot_cd = maxf(1.3, 2.8 - 0.06 * float(wave_level))
+				# 射速略降（相比旧曲线），但更远的保持距离 + 更快的弹速
+				shot_cd = maxf(1.45, 2.9 - 0.045 * float(wave_level))
 				var aim := dir
 				if target is Player:
 					var p := target as Player
-					var tt := dist / 240.0
+					var tt := dist / shot_speed
 					aim = ((p.position + p.velocity * tt * 0.45) - position).normalized()
-				game.spawn_enemy_bullet(position, aim, 260.0)
+				game.spawn_enemy_bullet(position, aim, shot_speed)
 
 	if kind == "layer":
 		layer_cd -= delta
@@ -439,6 +587,15 @@ func _physics_process(delta: float) -> void:
 
 	position += velocity * delta
 	rotation += spin * delta
+	if shield_line != null:
+		# 补偿本体自转：护盾在世界空间的朝向 = shield_angle
+		shield_line.rotation = shield_angle - rotation
+		shield_glow.rotation = shield_line.rotation
+		if shield_flash > 0.0:
+			shield_line.modulate = Color(2.4, 2.4, 2.4)
+		else:
+			shield_line.modulate = Color.WHITE
+		shield_glow.modulate.a = 0.72 + 0.28 * sin(t * 7.0 + phase)
 	if aura != null:
 		aura.rotation -= (spin + 2.0) * delta
 	detail_angle += delta * 0.9
@@ -472,6 +629,60 @@ func _physics_process(delta: float) -> void:
 		position.y = hi.y
 		velocity.y = -absf(velocity.y) * 0.6
 
+	if kind == "bomber":
+		_tick_bomber(delta)
+
+
+func _tick_bomber(delta: float) -> void:
+	if fuse < 0.0:
+		if target != null and is_instance_valid(target):
+			if position.distance_to(target.position) <= FUSE_TRIGGER:
+				fuse = FUSE_TIME
+				if fuse_ring != null:
+					fuse_ring.visible = true
+					fuse_ring.scale = Vector2.ONE * 0.35
+					fuse_ring.modulate.a = 0.35
+				if game != null:
+					Fx.ring(game, position, color, FUSE_TRIGGER, 0.30, 8, 3.2)
+		return
+	fuse -= delta
+	var k := clampf(1.0 - fuse / FUSE_TIME, 0.0, 1.0)
+	var hz := 7.0 + 14.0 * k
+	var on := fmod(t * hz, 1.0) < 0.5
+	modulate = Color(2.6, 1.1, 0.7) if on else Color.WHITE
+	if fuse_ring != null:
+		fuse_ring.scale = Vector2.ONE * (0.35 + 0.65 * k)
+		fuse_ring.modulate.a = 0.30 + 0.70 * absf(sin(t * hz * 0.5))
+	if fuse <= 0.0:
+		_explode()
+
+
+func _explode() -> void:
+	if not alive:
+		return
+	alive = false
+	var pos := position
+	var col := color
+	var br := blast_radius
+	# 爆炸伤害只走现有接口；玩家在半径内且无护盾/无敌时由 game 结算
+	if target != null and is_instance_valid(target):
+		if target.position.distance_to(pos) <= br + 11.0:
+			if game != null:
+				game.player_hit()
+	# 自爆不给分，但仍走 killed 信号让 game 从敌人列表移除并检查清场
+	points = 0
+	killed.emit(self, pos, 0, col)
+	if game != null:
+		game.spawn_debris(pos, _shape_points(), col, 1.6)
+		if game.has_method("spawn_hazard"):
+			game.call("spawn_hazard", pos, col, 2.0)
+		game.add_grid_ripple(pos, 2.0, 0.7)
+		Fx.burst(game, pos, col, 36, 520.0, 7.0, Vector2.ZERO, 180.0, true)
+		Fx.ring(game, pos, col, br, 0.55, 12, 2.2)
+		Fx.ring(game, pos, Color(2.6, 1.8, 1.0), br * 0.6, 0.40, 8, 4.0)
+		Fx.shockwave(game, pos, 0.055, 0.95, 0.65)
+	queue_free()
+
 
 func knockback(v: Vector2) -> void:
 	if alive:
@@ -481,6 +692,22 @@ func knockback(v: Vector2) -> void:
 func damage(amount: int, from_dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive:
 		return
+	# shielder：护盾弧朝向玩家时减伤 50%。不依赖美术节点，--noenemyart 下依然生效
+	if kind == "shielder" and target != null and is_instance_valid(target):
+		var tp := target.position - position
+		if tp.length_squared() > 1.0:
+			var tdir := tp.normalized()
+			if Vector2.RIGHT.rotated(shield_angle).dot(tdir) >= cos(SHIELD_HALF):
+				# 精确 50%：小数余量跨命中累计，避免 1 点伤害取整后完全免疫
+				shield_accum += float(amount) * 0.5
+				var taken := int(shield_accum)
+				shield_accum -= float(taken)
+				amount = taken
+				shield_flash = 0.10
+				if game != null and Fx.budget("fx_burst") < 10:
+					Fx.burst(game, position + tdir * radius * 1.3,
+							Color(color.r * 1.6, color.g * 1.6, color.b * 1.6),
+							5, 150.0, 2.2, tdir, 80.0)
 	hp -= amount
 	flash = 0.06
 	if hp <= 0:
@@ -489,6 +716,11 @@ func damage(amount: int, from_dir: Vector2 = Vector2.ZERO) -> void:
 
 func _die() -> void:
 	alive = false
+	# 第 20 波后的"chirp"：分裂体多裂一只。
+	# game 的击杀回调固定补 2 只，这里追加第 3 只（call_deferred 保证在清场检查前后都安全）
+	if kind == "splitter" and wave_level >= 20 and game != null:
+		if game.has_method("spawn_split_child"):
+			game.call_deferred("spawn_split_child", position, 2)
 	killed.emit(self, position, points, color)
 	# 所有敌人死亡都留下自己轮廓的碎片；精英/大型给更强的初速
 	game.spawn_debris(position, _shape_points(), color, 1.4 if (elite or kind == "penta") else 0.8)

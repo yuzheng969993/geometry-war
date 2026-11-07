@@ -7,6 +7,7 @@ var radius := 120.0
 var dur := 0.55
 var sides := 8
 var t := 0.0
+var tick := 0
 var jitter: Array = []
 
 
@@ -21,7 +22,9 @@ func setup(r: float, col: Color, n := 8, duration := 0.55) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	queue_redraw()
+	tick += 1
+	if tick % 2 == 0:
+		queue_redraw()
 	if t >= dur:
 		queue_free()
 

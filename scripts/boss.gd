@@ -36,7 +36,9 @@ var _arg_charge := false
 var _arg_field := false
 var charge_state := 0
 var charge_t := 0.0
+var charge_windup := 0.65
 var charge_dir := Vector2.DOWN
+var charge_rush := 760.0
 var wall_state := 0
 var wall_t := 0.0
 var wall_gap := 4
@@ -126,7 +128,7 @@ func _physics_process(delta: float) -> void:
 		modulate = Color(2.4, 2.4, 2.4) if flash > 0.0 else Color.WHITE
 
 	if charge_state == 1:
-		# 蓄力：原地抖动并锁定方向，给玩家 0.65 秒反应时间
+		# 蓄力：原地抖动并锁定方向（阶段 2 的蓄力更短，给玩家的反应窗口更紧）
 		charge_t -= delta
 		queue_redraw()
 		modulate = Color(1.5, 1.5, 1.5) if fmod(t, 0.12) < 0.06 else Color.WHITE
@@ -167,7 +169,7 @@ func _physics_process(delta: float) -> void:
 	if charge_state == 2:
 		# 冲锋：高速突进，撞到玩家造成伤害
 		charge_t -= delta
-		position += charge_dir * 760.0 * delta
+		position += charge_dir * charge_rush * delta
 		body.rotation += delta * 8.0
 		if Engine.get_physics_frames() % 2 == 0:
 			Fx.burst(game, position, color, 3, 70.0, 2.2)
@@ -178,9 +180,12 @@ func _physics_process(delta: float) -> void:
 			charge_state = 0
 		return
 
-	var sway := 250.0 if phase < 3 else 130.0
-	var hover := Vector2(640.0 + sin(t * 0.45) * sway, 150.0 + sin(t * 0.8) * 45.0)
-	position = position.move_toward(hover, 95.0 * delta)
+	# 阶段 3 的"封锁"身份：场地分割期间本体锚定，只靠弹幕施压
+	var field_locked := phase >= 3 and field_state == 1
+	if not field_locked:
+		var sway := 250.0 if phase < 3 else 130.0
+		var hover := Vector2(640.0 + sin(t * 0.45) * sway, 150.0 + sin(t * 0.8) * 45.0)
+		position = position.move_toward(hover, 95.0 * delta)
 
 	body.rotation += delta * 0.55
 	aura.rotation -= delta * 1.10
@@ -199,7 +204,8 @@ func _physics_process(delta: float) -> void:
 			1:
 				_aimed()
 			2:
-				if phase >= 2:
+				# 封锁期间不冲锋，保证"本体停止移动"可读
+				if phase >= 2 and not field_locked:
 					_start_charge()
 				else:
 					_radial()
@@ -216,10 +222,13 @@ func _physics_process(delta: float) -> void:
 		spiral_t -= delta
 		spiral_cd -= delta
 		if spiral_cd <= 0.0:
-			spiral_cd = 0.085
+			# 阶段 1：弹幕更慢但更密（间隔缩短）
+			spiral_cd = 0.075 if phase == 1 else 0.085
 			spiral_angle += 0.38
-			game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(spiral_angle), 235.0)
-			game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(spiral_angle + PI), 235.0)
+			game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(spiral_angle),
+					_shot_speed(235.0))
+			game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(spiral_angle + PI),
+					_shot_speed(235.0))
 
 
 func _update_field(delta: float) -> void:
@@ -258,7 +267,7 @@ func _draw() -> void:
 					Color(color.r, color.g, color.b, a + 0.25), 2.0, true)
 	# 冲锋预警：一条指向冲锋方向的粗线 + 终点圆
 	if charge_state == 1:
-		var k := 1.0 - charge_t / 0.65
+		var k := 1.0 - charge_t / charge_windup
 		var d := charge_dir * 640.0
 		draw_line(Vector2.ZERO, d, Color(color.r, color.g, color.b, 0.20 + 0.35 * k), 4.0, true)
 		draw_circle(d, 10.0 + 6.0 * k, Color(color.r, color.g, color.b, 0.25 + 0.45 * k))
@@ -276,11 +285,19 @@ func _draw() -> void:
 func _start_charge() -> void:
 	if target == null or not is_instance_valid(target):
 		return
+	# 阶段身份：阶段 2 是"追击"，预警更短、冲刺更快；阶段 3 回归常规速度，
+	# 把压力交给场地封锁
+	if phase == 2:
+		charge_windup = 0.50
+		charge_rush = 880.0
+	else:
+		charge_windup = 0.65
+		charge_rush = 760.0
 	charge_dir = (target.position - position).normalized()
 	charge_state = 1
-	charge_t = 0.65
+	charge_t = charge_windup
 	if _arg_log:
-		print("BOSS CHARGE at t=%.1f" % t)
+		print("BOSS CHARGE at t=%.1f windup=%.2f" % [t, charge_windup])
 	Fx.ring(game, position, color, radius * 1.9, 0.55, 6, 3.4)
 	Fx.starburst(game, position, color, 10, radius * 1.6, 0.4)
 	Sfx.play("laser")
@@ -308,11 +325,18 @@ func _wall_fire() -> void:
 	queue_redraw()
 
 
+func _shot_speed(base: float) -> float:
+	# 阶段身份：阶段 1 弹速更慢（换取更高的弹幕密度），阶段 2/3 恢复原速
+	return base * 0.86 if phase == 1 else base
+
+
 func _radial() -> void:
 	var n := 14 + 4 * (phase - 1) + 2 * (level - 1)
+	if phase == 1:
+		n += 4
 	for i in n:
 		var a := TAU * float(i) / float(n) + t * 0.7
-		game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(a), 205.0)
+		game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(a), _shot_speed(205.0))
 	Fx.ring(game, position, color, radius * 1.5, 0.35, 8, 2.2)
 
 
@@ -321,9 +345,12 @@ func _aimed() -> void:
 		return
 	var base := (target.position - position).angle()
 	var n := 3 + phase
+	if phase == 1:
+		n += 1
 	for i in n:
 		var off := (float(i) - (n - 1) * 0.5) * 0.16
-		game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(base + off), 290.0)
+		game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(base + off),
+				_shot_speed(290.0))
 
 
 func damage(amount: int, from_dir: Vector2 = Vector2.ZERO) -> void:

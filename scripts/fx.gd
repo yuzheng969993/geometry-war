@@ -2,6 +2,11 @@ extends RefCounted
 
 # 特效工厂：一次性爆炸粒子、扩散圆环、生成闪光。
 # 全部用代码构造，不依赖美术资源；颜色传 HDR 值（>1）才能被 glow 晕开。
+#
+# 新增：
+#   Fx.crack(parent, pos, color, size := 1.0)       命中/死亡时从中心炸开的折线裂纹，~0.26s
+#   Fx.shatter(parent, pos, points, color)          把多边形轮廓拆边向外甩飞的高亮碎片，0.35s
+# 两者各自限制同屏 10 个，并在同一帧内即时计数，密集调用不会堆积。
 
 const RingScript := preload("res://scripts/ring.gd")
 const ShockwaveScript := preload("res://scripts/shockwave.gd")
@@ -11,6 +16,12 @@ const VortexScript := preload("res://scripts/vortex.gd")
 const GlitchScript := preload("res://scripts/glitch_fx.gd")
 const HexwaveScript := preload("res://scripts/hexwave.gd")
 const StarburstScript := preload("res://scripts/starburst.gd")
+const CrackScript := preload("res://scripts/crack.gd")
+const ShatterScript := preload("res://scripts/shatter.gd")
+
+const _BUDGET_GROUPS := [
+	"fx_burst", "fx_debris", "fx_bolt", "fx_ring", "fx_crack", "fx_shatter",
+]
 
 static var _dot: Texture2D = null
 static var _shard: Texture2D = null
@@ -23,6 +34,10 @@ static var _budget_stale := 0
 static var _args := {}
 static var _args_loaded := false
 static var _bolt_next := 0
+# 新特效共用每秒生成速率上限：并发各 10 个，但 0.26~0.35s 的生命周期叠加
+# 仍可能到 60+/s。用一个 1s 窗口把总量压回红线（40 节点/秒）。
+static var _spawn_ms := 0
+static var _spawn_count := 0
 
 
 static func flag(name: String) -> bool:
@@ -140,6 +155,8 @@ static func ring(parent: Node, pos: Vector2, color: Color,
 	r.dur = dur
 	r.sides = sides
 	r.spin = spin
+	# 标记进组，game.gd 里的 Fx.budget("fx_ring") 门槛才真正生效
+	r.add_to_group("fx_ring")
 	parent.add_child(r)
 
 
@@ -162,6 +179,43 @@ static func debris(parent: Node, pos: Vector2, points: PackedVector2Array,
 	d.setup(points, color, pos, power)
 	d.add_to_group("fx_debris")
 	parent.add_child(d)
+
+
+static func crack(parent: Node, pos: Vector2, color: Color, size := 1.0) -> void:
+	# 命中/死亡裂纹：6~10 条折线从中心炸开。并发上限 10，
+	# 同一帧重复调用靠 _take_budget 的即时计数挡住。
+	if disabled():
+		return
+	if flag("--nocrack"):
+		return
+	if not _spawn_allowed():
+		return
+	if not _take_budget(parent, "fx_crack", 10):
+		return
+	var c: Node2D = CrackScript.new()
+	c.position = pos
+	c.setup(color, size)
+	c.add_to_group("fx_crack")
+	parent.add_child(c)
+
+
+static func shatter(parent: Node, pos: Vector2, points: PackedVector2Array,
+		color: Color) -> void:
+	# 把敌人死亡时的轮廓拆成边，向外甩出（比 debris 更薄/快/亮，0.35s）。
+	if disabled():
+		return
+	if flag("--noshatter"):
+		return
+	if points.size() < 2:
+		return
+	if not _spawn_allowed():
+		return
+	if not _take_budget(parent, "fx_shatter", 10):
+		return
+	var s: Node2D = ShatterScript.new()
+	s.setup(points, color, pos)
+	s.add_to_group("fx_shatter")
+	parent.add_child(s)
 
 
 static func lightning(parent: Node, a: Vector2, b: Vector2, color: Color,
@@ -209,16 +263,46 @@ static func budget(g: String) -> int:
 	return _budget.get(g, 0)
 
 
+static func _refresh_budget(parent: Node) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if _budget_stale >= now_ms:
+		return
+	var tree := parent.get_tree() if parent.is_inside_tree() else null
+	if tree == null:
+		return
+	for key in _BUDGET_GROUPS:
+		_budget[key] = tree.get_node_count_in_group(key)
+	_budget_stale = now_ms + 33
+
+
 static func _burst_budget(parent: Node, g: String) -> int:
 	# 预算计数按批缓存 33ms（2 帧）：原来每发子弹都要往整棵树上做 group 查询，
 	# 密集射击时这一项能占 1ms+
-	var now_ms := Time.get_ticks_msec()
-	if _budget_stale < now_ms:
-		var tree := parent.get_tree() if parent.is_inside_tree() else null
-		for key in ["fx_burst", "fx_debris", "fx_bolt", "fx_ring"]:
-			_budget[key] = tree.get_node_count_in_group(key) if tree != null else 0
-		_budget_stale = now_ms + 33
+	_refresh_budget(parent)
 	return _budget.get(g, 0)
+
+
+static func _take_budget(parent: Node, g: String, cap: int) -> bool:
+	# 与 _burst_budget 不同：抢占成功后立刻把缓存 +1。
+	# 只读缓存的话，同一帧里的连续调用都会看到刷新前的旧值，并发上限形同虚设。
+	_refresh_budget(parent)
+	var n: int = _budget.get(g, 0)
+	if n >= cap:
+		return false
+	_budget[g] = n + 1
+	return true
+
+
+static func _spawn_allowed() -> bool:
+	# crack / shatter 共用的生成速率闸门（40 次/秒），支持同一帧批量调用。
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _spawn_ms >= 1000:
+		_spawn_ms = now_ms
+		_spawn_count = 0
+	if _spawn_count >= 40:
+		return false
+	_spawn_count += 1
+	return true
 
 
 static func starburst(parent: Node, pos: Vector2, color: Color,
