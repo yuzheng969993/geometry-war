@@ -8,6 +8,7 @@ signal chosen(id: String)
 var cards: Array = []
 var buttons: Array[Button] = []
 var title: Label
+var hint: Label
 
 
 func _ready() -> void:
@@ -36,7 +37,7 @@ func _build() -> void:
 	title.add_theme_constant_override("outline_size", 6)
 	add_child(title)
 
-	var hint := Label.new()
+	hint = Label.new()
 	hint.position = Vector2(0, 636)
 	hint.size = Vector2(1280, 30)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -53,14 +54,21 @@ func show_cards(list: Array) -> void:
 	buttons.clear()
 
 	var n := list.size()
-	var w := 320.0
-	var gap := 40.0
+	# 4 选 1 时整体缩放卡片，保证不超出 1280
+	var k := 1.0 if n <= 3 else 0.85
+	var w := 320.0 * k
+	var gap := 40.0 if n <= 3 else 26.0
 	var total := n * w + maxf(n - 1, 0) * gap
 	var x0 := (1280.0 - total) * 0.5
+	var keys: Array[String] = []
+	for i in n:
+		keys.append(str(i + 1))
+	hint.text = "CLICK A CARD   /   PRESS  " + "  ".join(keys)
 	for i in n:
 		var data: Dictionary = list[i]
 		var b := _make_card(data, i)
-		b.position = Vector2(x0 + i * (w + gap), 238.0)
+		b.scale = Vector2(k, k)
+		b.position = Vector2(x0 + i * (w + gap), 238.0 + (1.0 - k) * 60.0)
 		add_child(b)
 		buttons.append(b)
 	visible = true
@@ -70,6 +78,7 @@ func _make_card(data: Dictionary, idx: int) -> Button:
 	var col: Color = data["color"]
 	var b := Button.new()
 	b.size = Vector2(320, 232)
+	b.custom_minimum_size = Vector2(320, 232)
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -171,6 +180,8 @@ func _input(event: InputEvent) -> void:
 				idx = 1
 			KEY_3:
 				idx = 2
+			KEY_4:
+				idx = 3
 		if idx >= 0 and idx < cards.size():
 			_choose(str(cards[idx]["id"]))
 

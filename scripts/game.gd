@@ -195,6 +195,8 @@ func _ready() -> void:
 	var sw := _arg_value("--startwave=")
 	if sw != "":
 		wave = maxi(int(sw) - 1, 0)
+	if _has_arg("--evotest"):
+		_evo_test()
 	if _has_arg("--clearfx"):
 		_clearfx_test()
 	if _has_arg("--drafttest"):
@@ -1705,11 +1707,31 @@ func _show_upgrade_draft() -> void:
 func _on_upgrade_chosen(id: String) -> void:
 	if get_tree().paused:
 		get_tree().paused = false
-	up_levels[id] = int(up_levels.get(id, 0)) + 1
+	var before := int(up_levels.get(id, 0))
+	up_levels[id] = before + 1
 	_apply_upgrade(id)
 	_update_hud()
 	_update_stats()
+	var data := _upgrade_data(id)
+	if str(data.get("kind", "")) == "skill" and up_levels[id] == int(data["max"]):
+		_evolution_fx(str(data.get("title", id)), Color(data["color"]))
 	start_wave()
+
+
+func _evolution_fx(title: String, col: Color) -> void:
+	# 技能满级（进化）时刻：给一次独立的结算反馈，让玩家知道自己拿到了什么
+	announce("EVOLVED
+" + title, col, 1.0)
+	if player != null:
+		var c := player.position
+		Fx.ring(self, c, col, 210.0, 0.65, 6, 2.2)
+		Fx.ring(self, c, col, 320.0, 0.85, 12, 1.3)
+		Fx.starburst(self, c, col, 16, 300.0, 0.6)
+		Fx.shockwave(self, c, 0.035, 0.75, 0.55)
+	flash(0.12, 0.4)
+	punch(0.03)
+	add_trauma(0.35)
+	Sfx.play("shield")
 
 
 func _apply_upgrade(id: String) -> void:
@@ -1969,6 +1991,11 @@ func _apply_ablation(list: String) -> void:
 					player.auto_fire = false
 
 
+func _evo_test() -> void:
+	await get_tree().create_timer(1.2).timeout
+	_evolution_fx("ORBITAL LANCE", Color(2.6, 0.55, 2.2))
+
+
 func _clearfx_test() -> void:
 	await get_tree().create_timer(1.2).timeout
 	_clear_sequence()
@@ -1977,10 +2004,14 @@ func _clearfx_test() -> void:
 
 
 func _draft_test() -> void:
+	var dv := _arg_value("--drafttest=")
+	var count := 4 if dv == "4" else 3
+	if _has_arg("--drafttest=4"):
+		count = 4
 	await get_tree().create_timer(1.0).timeout
 	for u in UPGRADES:
 		up_levels[str(u["id"])] = int(u["max"]) - 1
-	upgrade_ui.show_cards(_roll_upgrades(3))
+	upgrade_ui.show_cards(_roll_upgrades(count))
 	get_tree().paused = true
 
 
