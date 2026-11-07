@@ -45,6 +45,10 @@ const UPGRADES := [
 			"color": Color(1.6, 2.2, 2.8)},
 	{"id": "life", "title": "EXTRA SHIP", "desc": "生命 +1（上限 5）", "max": 2,
 			"color": Color(2.6, 0.5, 0.9)},
+	{"id": "crit", "title": "CRITICAL", "desc": "暴击率 +12%（造成双倍伤害）", "max": 3,
+			"color": Color(2.6, 1.9, 0.5)},
+	{"id": "luck", "title": "FORTUNE", "desc": "道具掉落概率 +25%", "max": 2,
+			"color": Color(0.7, 2.2, 0.8)},
 	# —— 技能类：自带冷却的自动武器 ——
 	{"id": "skill_lance", "title": "ORBITAL LANCE", "desc": "每 10 秒激光炮轰击最密一列
 满级：双列齐射", "max": 4,
@@ -834,9 +838,15 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 		Fx.lightning(self, b.last_hit, b.position, Color(1.0, 1.7, 2.0))
 	b.last_hit = b.position
 	b.has_hit = true
-	e.damage(b.damage, b.velocity.normalized())
+	var hit_dmg: int = b.damage
+	var is_crit := player != null and randf() < player.crit_chance
+	if is_crit:
+		hit_dmg *= 2
+	e.damage(hit_dmg, b.velocity.normalized())
 	Fx.burst(self, b.position, Color(0.9, 2.2, 2.6), 12, 260.0, 4.2,
 			b.velocity.normalized(), 70.0, true)
+	if is_crit:
+		Fx.starburst(self, b.position, Color(2.6, 2.0, 0.6), 6, 70.0, 0.22)
 	if Fx.budget("fx_ring") < 12:
 		Fx.ring(self, b.position, Color(0.9, 2.2, 2.6), 26.0, 0.20, 4, 6.0)
 	# 命中不再抖屏：每秒几十次累积会让画面持续颤动（花眼的主因）
@@ -1085,7 +1095,7 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 		draft_count_next = 4
 		if _has_arg("--draftlog"):
 			print("DRAFT boss -> 4 cards")
-	elif is_elite or randf() < (0.5 if big else 0.12):
+	elif is_elite or randf() < (0.5 if big else 0.12) * (1.0 + (player.luck if player != null else 0.0)):
 		spawn_pickup.call_deferred(pos)
 	if not is_boss and wave >= 6:
 		var vol := clampf(0.10 + 0.02 * float(wave - 6), 0.0, 0.35)

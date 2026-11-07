@@ -36,6 +36,8 @@ var pierce := 0
 var bullet_speed_scale := 1.0
 var shields := 0
 var magnet_range := 150.0
+var crit_chance := 0.0
+var luck := 0.0
 
 var visuals: Node2D
 var trail: CPUParticles2D
@@ -379,6 +381,10 @@ func apply_upgrade(id: String) -> void:
 			magnet_range = minf(420.0, magnet_range * 1.5)
 		"velocity":
 			bullet_speed_scale = minf(bullet_speed_scale + 0.2, 1.8)
+		"crit":
+			crit_chance = minf(crit_chance + 0.12, 0.60)
+		"luck":
+			luck = minf(luck + 0.25, 0.75)
 
 
 func add_shield() -> void:
