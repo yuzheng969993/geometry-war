@@ -36,6 +36,10 @@ var charge_dir := Vector2.DOWN
 var wall_state := 0
 var wall_t := 0.0
 var wall_gap := 4
+var field_state := 0
+var field_t := 0.0
+var field_cd := 4.0
+var field_axis := 0
 
 
 func setup(p: Node2D, g: Node, n: int) -> void:
@@ -123,6 +127,26 @@ func _physics_process(delta: float) -> void:
 			charge_t = 0.42
 			modulate = Color.WHITE
 		return
+	if phase >= 3:
+		field_cd -= delta
+		if "--bossfield" in OS.get_cmdline_user_args():
+			field_cd = minf(field_cd, 0.05)
+		if field_state == 1:
+			field_t -= delta
+			_update_field(delta)
+			if field_t <= 0.0:
+				field_state = 0
+				field_cd = 7.0
+				queue_redraw()
+		elif field_cd <= 0.0 and charge_state == 0:
+			field_axis = randi() % 2
+			field_state = 1
+			field_t = 4.2
+			Sfx.play("laser")
+			if "--bosslog" in OS.get_cmdline_user_args():
+				print("BOSS FIELD axis=%d" % field_axis)
+			queue_redraw()
+
 	if wall_state == 1:
 		wall_t -= delta
 		queue_redraw()
@@ -145,7 +169,8 @@ func _physics_process(delta: float) -> void:
 			charge_state = 0
 		return
 
-	var hover := Vector2(640.0 + sin(t * 0.45) * 250.0, 150.0 + sin(t * 0.8) * 45.0)
+	var sway := 250.0 if phase < 3 else 130.0
+	var hover := Vector2(640.0 + sin(t * 0.45) * sway, 150.0 + sin(t * 0.8) * 45.0)
 	position = position.move_toward(hover, 95.0 * delta)
 
 	body.rotation += delta * 0.55
@@ -188,7 +213,40 @@ func _physics_process(delta: float) -> void:
 			game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(spiral_angle + PI), 235.0)
 
 
+func _update_field(delta: float) -> void:
+	if field_state != 1:
+		return
+	if target == null or not is_instance_valid(target) or not target.alive:
+		return
+	var p: Vector2 = target.position
+	var hit := false
+	if field_axis == 0:
+		hit = absf(p.x - 640.0) < 52.0
+	else:
+		hit = absf(p.y - 375.0) < 52.0
+	if hit and target.invuln <= 0.0:
+		game.player_hit()
+
+
 func _draw() -> void:
+	# 场地分割预警（阶段 3）：一条穿过场地的"安全线"带，带内会扣血
+	if field_state == 1:
+		var k := clampf(field_t / 4.2, 0.0, 1.0)
+		var a := 0.16 + 0.34 * (1.0 - k)
+		if field_axis == 0:
+			draw_rect(Rect2(640.0 - 52.0, -20.0, 104.0, 760.0),
+					Color(color.r, color.g, color.b, a), true)
+			draw_line(Vector2(640.0 - 52.0, -20.0), Vector2(640.0 - 52.0, 740.0),
+					Color(color.r, color.g, color.b, a + 0.25), 2.0, true)
+			draw_line(Vector2(640.0 + 52.0, -20.0), Vector2(640.0 + 52.0, 740.0),
+					Color(color.r, color.g, color.b, a + 0.25), 2.0, true)
+		else:
+			draw_rect(Rect2(-20.0, 375.0 - 52.0, 1320.0, 104.0),
+					Color(color.r, color.g, color.b, a), true)
+			draw_line(Vector2(-20.0, 375.0 - 52.0), Vector2(1300.0, 375.0 - 52.0),
+					Color(color.r, color.g, color.b, a + 0.25), 2.0, true)
+			draw_line(Vector2(-20.0, 375.0 + 52.0), Vector2(1300.0, 375.0 + 52.0),
+					Color(color.r, color.g, color.b, a + 0.25), 2.0, true)
 	# 冲锋预警：一条指向冲锋方向的粗线 + 终点圆
 	if charge_state == 1:
 		var k := 1.0 - charge_t / 0.65

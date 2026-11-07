@@ -913,7 +913,7 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 	_popup(pos, "+%d" % gain, color)
 	var pcount := 8 if combo < 20 else 6
 	Fx.burst(self, pos, color, pcount, 380.0, 5.0, Vector2.ZERO, 180.0, true)
-	if get_tree().get_nodes_in_group("fx_ring").size() < 12:
+	if Fx.budget("fx_ring") < 12:
 		# 每种敌人用自己轮廓的边数收尾：方块 4、三角 3、五边形 5……
 		var dsides := 6
 		if e != null:

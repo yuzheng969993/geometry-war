@@ -16,6 +16,8 @@ static var _dot: Texture2D = null
 static var _shard: Texture2D = null
 static var _bullet: Texture2D = null
 static var _off := -1
+static var _budget := {}
+static var _budget_stale := 0
 
 
 static var _args := {}
@@ -85,7 +87,7 @@ static func burst(parent: Node, pos: Vector2, color: Color,
 		return
 	if flag("--noburst"):
 		return
-	if parent.is_inside_tree() and parent.get_tree().get_nodes_in_group("fx_burst").size() > 16:
+	if _burst_budget(parent, "fx_burst") >= 16:
 		return
 	var p := CPUParticles2D.new()
 	p.position = pos
@@ -152,7 +154,7 @@ static func debris(parent: Node, pos: Vector2, points: PackedVector2Array,
 		color: Color, power := 1.0) -> void:
 	if disabled():
 		return
-	if parent.is_inside_tree() and parent.get_tree().get_nodes_in_group("fx_debris").size() > 12:
+	if _burst_budget(parent, "fx_debris") >= 12:
 		return
 	var d: Node2D = DebrisScript.new()
 	d.setup(points, color, pos, power)
@@ -175,7 +177,7 @@ static func lightning(parent: Node, a: Vector2, b: Vector2, color: Color,
 		_bolt_next = now_ms + 50
 	else:
 		_bolt_next = now_ms + 50
-	if parent.is_inside_tree() and parent.get_tree().get_nodes_in_group("fx_bolt").size() > 10:
+	if _burst_budget(parent, "fx_bolt") >= 10:
 		return
 	var l: Node2D = LightningScript.new()
 	l.setup(a, b, color)
@@ -199,6 +201,21 @@ static func glitch(parent: Node, strength := 0.7, dur := 0.30) -> void:
 	var g: ColorRect = GlitchScript.new()
 	g.setup(strength, dur)
 	parent.add_child(g)
+
+
+static func budget(g: String) -> int:
+	return _budget.get(g, 0)
+
+
+static func _burst_budget(parent: Node, g: String) -> int:
+	# 预算计数按批缓存 33ms（2 帧）：原来每发子弹都要往整棵树上做 group 查询，
+	# 密集射击时这一项能占 1ms+
+	var now_ms := Time.get_ticks_msec()
+	if _budget_stale < now_ms:
+		for key in ["fx_burst", "fx_debris", "fx_bolt", "fx_ring"]:
+			_budget[key] = parent.get_tree().get_nodes_in_group(key).size() if parent.is_inside_tree() else 0
+		_budget_stale = now_ms + 33
+	return _budget.get(g, 0)
 
 
 static func starburst(parent: Node, pos: Vector2, color: Color,
