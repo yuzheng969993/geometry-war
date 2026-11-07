@@ -3,7 +3,11 @@ extends Node2D
 # 环绕无人机：绕着玩家转，自动朝最近的敌人开火。
 # 由技能 ORBIT SENTRY 提供，等级 = 数量。
 
-var game: Node
+# 预期收益：每次开火省下 2 次动态 call(...) 派发（nearest_enemy / spawn_bullet），
+# 目标位置改走 Node2D 静态属性；无人机数量 ≤3、开火 ≤1.3 次/s，属于稳定减量。
+const GameScript := preload("res://scripts/game.gd")
+
+var game: GameScript
 var player: Node2D
 var angle := 0.0
 var fire_t := 0.0
@@ -15,7 +19,7 @@ var burst := 1
 var color := Color(0.6, 2.4, 2.0)
 
 
-func setup(g: Node, p: Node2D, a: float, r: float, damage := 4,
+func setup(g: GameScript, p: Node2D, a: float, r: float, damage := 4,
 		fire_interval := 0.75, burst_count := 1) -> void:
 	game = g
 	player = p
@@ -57,13 +61,13 @@ func _process(delta: float) -> void:
 	fire_t -= delta
 	if fire_t > 0.0:
 		return
-	var e = game.call("nearest_enemy", global_position, 520.0)
+	var e: Node2D = game.nearest_enemy(global_position, 520.0) as Node2D
 	if e != null:
 		fire_t = interval
 		var d: Vector2 = (e.position - global_position).normalized()
 		for k in burst:
 			var off := (float(k) - float(burst - 1) * 0.5) * 0.11
-			game.call("spawn_bullet", global_position + d.rotated(off) * 10.0,
+			game.spawn_bullet(global_position + d.rotated(off) * 10.0,
 					d.rotated(off), dmg, 0)
 	else:
 		fire_t = 0.2

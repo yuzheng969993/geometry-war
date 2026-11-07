@@ -5,12 +5,17 @@ extends Node2D
 var radius := 26.0
 var color := Color(0.6, 2.2, 2.6, 0.85)
 var t := 0.0
+var tick := 0
 
 
 func _process(delta: float) -> void:
 	t += delta
 	rotation += delta * 0.9
-	queue_redraw()
+	# 预期收益：queue_redraw 从 60Hz 降到 30Hz，几何重建次数减半；
+	# 旋转由节点变换每帧完成，视觉无差别。
+	tick += 1
+	if tick % 2 == 0:
+		queue_redraw()
 
 
 func _draw() -> void:

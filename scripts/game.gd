@@ -858,9 +858,8 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 	Fx.burst(self, b.position, Color(0.9, 2.2, 2.6), 12, 260.0, 4.2,
 			b.velocity.normalized(), 70.0, true)
 	if is_crit:
-		Fx.starburst(self, b.position, Color(2.6, 2.0, 0.6), 6, 70.0, 0.22)
 		if crack_cd <= 0.0:
-			crack_cd = 0.09
+			crack_cd = 0.16
 			Fx.crack(self, b.position, Color(2.4, 1.9, 0.8), 0.85)
 	if Fx.budget("fx_ring") < 12:
 		Fx.ring(self, b.position, Color(0.9, 2.2, 2.6), 26.0, 0.20, 4, 6.0)
@@ -1491,6 +1490,24 @@ func well_pull(center: Vector2, radius: float, force: float) -> void:
 
 func well_damage(center: Vector2, radius: float, dmg: int) -> void:
 	_damage_radius(center, radius, dmg)
+
+
+func well_tick(center: Vector2, radius: float, dmg: int, force: float) -> void:
+	# 单趟遍历同时完成吸附与伤害（原来 well.gd 要分两次遍历敌人）
+	var r2 := radius * radius
+	for node in enemies.duplicate():
+		if not is_instance_valid(node) or node.get("alive") != true:
+			continue
+		var d: Vector2 = node.position - center
+		var dist2 := d.length_squared()
+		if dist2 > r2:
+			continue
+		var dist := sqrt(dist2)
+		var n := d / maxf(dist, 0.001)
+		var e := node as Enemy
+		if e != null:
+			e.knockback(-n * (1.0 - dist / radius) * force)
+		node.damage(dmg, n)
 
 
 func _damage_radius(center: Vector2, radius: float, dmg: int, knock := false) -> int:

@@ -3,7 +3,12 @@ extends Node2D
 # 感应地雷：布下后短暂待机，敌人靠近即引爆。
 # 由技能 MINE FIELD 提供。
 
-var game: Node
+# 预期收益：每颗地雷每 0.1s 一次动态 call("nearest_enemy") 的字符串查找 +
+# Variant 打包改为静态绑定调用；最多 12 颗雷时每秒省下约 120 次动态派发。
+# （全敌人扫描本身仍在 game.nearest_enemy 内，邻域索引需要 game.gd 支持。）
+const GameScript := preload("res://scripts/game.gd")
+
+var game: GameScript
 var dmg := 10
 var arm := 0.45
 var life := 16.0
@@ -12,7 +17,7 @@ var t := 0.0
 var check_t := 0.0
 
 
-func setup(g: Node, pos: Vector2, damage: int, col: Color) -> void:
+func setup(g: GameScript, pos: Vector2, damage: int, col: Color) -> void:
 	game = g
 	position = pos
 	dmg = damage
@@ -54,7 +59,7 @@ func _process(delta: float) -> void:
 	if check_t > 0.0:
 		return
 	check_t = 0.1
-	var e = game.call("nearest_enemy", position, 48.0)
+	var e: Node = game.nearest_enemy(position, 48.0)
 	if e != null:
-		game.call("mine_boom", position, dmg)
+		game.mine_boom(position, dmg)
 		queue_free()

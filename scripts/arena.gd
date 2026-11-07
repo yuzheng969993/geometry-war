@@ -20,6 +20,10 @@ var cpu_mode := false
 var mat: ShaderMaterial
 var rect: ColorRect
 var ripple_buf := PackedVector4Array()
+# uniform 脏检查：只有内容真的变了才提交给 RenderingServer。
+# time 是网格漂移/扫描的动画时钟，必须逐帧推进，其余两个可以省。
+var last_heat := 0.0
+var ripples_active := false
 
 
 func set_heat(v: float) -> void:
@@ -68,17 +72,26 @@ func _process(delta: float) -> void:
 		if redraw_tick % 2 == 0:
 			queue_redraw()
 		return
-	for i in MAX_RIPPLE:
-		if i < ripples.size():
-			var r: Dictionary = ripples[i]
-			var p: Vector2 = r["pos"]
-			ripple_buf[i] = Vector4(p.x, p.y, float(r["age"]) / float(r["dur"]),
-					r["strength"])
-		else:
-			ripple_buf[i] = Vector4(0.0, 0.0, -1.0, 0.0)
+	# 预期收益：uniform 上传从 3 次/帧 降到 1 次/帧（无涟漪、heat 稳定时），
+	# 有涟漪时 2 次/帧；RenderingServer 调用约减少 33%~67%。
+	# time 必须每帧更新（漂移/扫描/脉冲都靠它），heat 和 ripples 只在变化时写。
 	mat.set_shader_parameter("time", t)
-	mat.set_shader_parameter("heat", heat)
-	mat.set_shader_parameter("ripples", ripple_buf)
+	if absf(heat - last_heat) > 0.0001:
+		last_heat = heat
+		mat.set_shader_parameter("heat", heat)
+	var now_active := not ripples.is_empty()
+	# 活跃期间 age 每帧都在变，需要持续上传；最后一颗消失时再写一次空缓冲。
+	if now_active or ripples_active:
+		for i in MAX_RIPPLE:
+			if i < ripples.size():
+				var r: Dictionary = ripples[i]
+				var p: Vector2 = r["pos"]
+				ripple_buf[i] = Vector4(p.x, p.y, float(r["age"]) / float(r["dur"]),
+						r["strength"])
+			else:
+				ripple_buf[i] = Vector4(0.0, 0.0, -1.0, 0.0)
+		mat.set_shader_parameter("ripples", ripple_buf)
+		ripples_active = now_active
 
 
 func _draw() -> void:

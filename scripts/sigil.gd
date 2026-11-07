@@ -5,6 +5,7 @@ extends Node2D
 var radius := 90.0
 var color := Color(2.6, 0.7, 0.45)
 var t := 0.0
+var tick := 0
 
 
 func setup(r: float, col: Color) -> void:
@@ -18,15 +19,20 @@ func set_color(col: Color) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	queue_redraw()
+	# 预期收益：BOSS 场景下几何重建 60Hz → 30Hz，且两条整圆弧 144 段 → 72 段，
+	# 每次 _draw 的线段数约降为原来 1/4（其余是少量 draw_line）。
+	tick += 1
+	if tick % 2 == 0:
+		queue_redraw()
 
 
 func _draw() -> void:
 	var base := Color(color.r, color.g, color.b, 0.30)
 	var dim := Color(color.r, color.g, color.b, 0.16)
 
-	draw_arc(Vector2.ZERO, radius * 1.35, 0.0, TAU, 72, base, 1.2, true)
-	draw_arc(Vector2.ZERO, radius * 1.18, 0.0, TAU, 72, dim, 1.0, true)
+	# 整圆两条：36 段/条（合计 72 段，原先 72+72=144），1px 线宽下几乎看不出差别。
+	draw_arc(Vector2.ZERO, radius * 1.35, 0.0, TAU, 36, base, 1.2, true)
+	draw_arc(Vector2.ZERO, radius * 1.18, 0.0, TAU, 36, dim, 1.0, true)
 
 	# 旋转六边形
 	for i in 6:

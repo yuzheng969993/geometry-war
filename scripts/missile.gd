@@ -3,8 +3,18 @@ extends Node2D
 # 追踪导弹：锁定一个敌人，转向追踪并在接触时小范围爆炸。
 # 由技能 HOMING SWARM 提供。
 
-var game: Node
-var target: Node = null
+const GameScript := preload("res://scripts/game.gd")
+const BossScript := preload("res://scripts/boss.gd")
+
+var game: GameScript
+var target: Node2D = null
+# 预期收益：每发导弹每帧省 2 次动态属性 get（alive / radius）。
+# 目标类型在锁定/换目标时缓存一次：普通敌人走 Enemy 静态属性，
+# BOSS 没有 class_name，用 preload 出来的脚本类型做静态访问。
+# radius 在锁定时缓存（敌我半径在 setup 后不再变化），热路径零属性查找。
+var target_enemy: Enemy = null
+var target_boss: BossScript = null
+var target_radius := 15.0
 var dmg := 8
 var velocity := Vector2.ZERO
 var speed := 560.0
@@ -12,14 +22,36 @@ var life := 2.4
 var color := Color(2.6, 1.0, 1.5)
 
 
-func setup(g: Node, from: Vector2, tgt: Node, damage: int) -> void:
+func setup(g: GameScript, from: Vector2, tgt: Node, damage: int) -> void:
 	game = g
 	position = from
-	target = tgt
+	_set_target(tgt)
 	dmg = damage
 	velocity = Vector2.RIGHT.rotated(randf() * TAU) * speed * 0.45
 	rotation = velocity.angle()
 	z_index = 2
+
+
+func _set_target(t: Node) -> void:
+	target = t as Node2D
+	target_enemy = t as Enemy
+	target_boss = t as BossScript
+	if target_enemy != null:
+		target_radius = target_enemy.radius
+	elif target_boss != null:
+		target_radius = target_boss.radius
+	else:
+		target_radius = 15.0
+
+
+func _target_alive() -> bool:
+	if target == null or not is_instance_valid(target):
+		return false
+	if target_enemy != null:
+		return target_enemy.alive
+	if target_boss != null:
+		return target_boss.alive
+	return true
 
 
 func _ready() -> void:
@@ -42,8 +74,8 @@ func _process(delta: float) -> void:
 	if life <= 0.0:
 		_boom()
 		return
-	if target == null or not is_instance_valid(target) or not bool(target.get("alive")):
-		target = game.call("nearest_enemy", position, 720.0)
+	if not _target_alive():
+		_set_target(game.nearest_enemy(position, 720.0))
 		if target == null:
 			_boom()
 			return
@@ -52,11 +84,11 @@ func _process(delta: float) -> void:
 	velocity = velocity.move_toward(want, 900.0 * delta)
 	position += velocity * delta
 	rotation = velocity.angle()
-	if to.length() < float(target.get("radius")) + 10.0:
+	if to.length() < target_radius + 10.0:
 		_boom()
 
 
 func _boom() -> void:
 	if game != null and is_instance_valid(game):
-		game.call("missile_boom", position, dmg)
+		game.missile_boom(position, dmg)
 	queue_free()
