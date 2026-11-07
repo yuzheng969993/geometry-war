@@ -1375,3 +1375,38 @@ GLASS ENGINE / DROUGHT / ELITE HUNT。
 - **协议卡 10 秒倒计时**：`upgrade_ui.show_cards(..., auto_seconds)` 支持自动选择；
   超时自动选左卡，倒计时显示在底部提示行（`AUTO 10s`），避免玩家离开时卡死。
 - 验证：`--prototest` 静置 13 秒后游戏自动恢复并进入下一波（截图确认回到战斗画面）。
+
+---
+
+## 迭代 66 · 2026-11-08：多 agent 第三轮（协议权重 / 换装 UI / 特效 / 敌人性能）
+
+### 协议权重与条件池（我，game.gd）
+- 每条协议加 `min_wave` / `weight`：OVERCLOCK 1.2、BLITZ 1.0、TREASURE 1.0、SWARM 1.0、SURGE 1.0、
+  GLASS 0.9、ELITE HUNT 0.9、TRUCE 0.8、SIEGE 0.8、DROUGHT 0.7。
+- 条件：SIEGE / ELITE HUNT 不出现在精英波、DROUGHT 不出现在宝箱波、SURGE 需要至少 1 个主动技能、
+  TRUCE 40 波后不再出现；同一局不连续重复（`last_protocol_id`）。
+- 候选不足 2 条时用 **SAFE PASS**（+500 分）补位。
+- 修正时序 bug：协议选择早于 `elite_wave` 赋值，改为在 `_protocol_ok` 内自行推算本波是否精英波。
+
+### 换装 UI（UI 专家，pause_menu.gd）
+- `LOADOUT n/4` + 4 个固定槽位格（已装备亮色 / 空槽描边 / 未解锁 `LOCK @ W3` / `LOCK @ W8`）。
+- 8 行技能：ACTIVE 亮色、RESERVE 暗色、`Lv x/max` + 进度条（满级金色）。
+- 换装成功行金色高亮 0.25s；新增 `set_boss_warning()`，下一波是 BOSS 时显示琥珀色提醒。
+- 暂停时隐藏 HUD（原来标题会和 WAVE 标签叠在一起）。
+
+### 特效（特效专家）
+- `Fx.protocol_lock(pos, color, sides)`：多边形从 1.6R 收拢到 0.6R + 中心十字，0.35s，"盖章确认"。
+- `Fx.slot_pulse(pos, color)`：三个同心八边形依次亮起，0.30s。
+- 都接入了并发预算（lock 4 / slot 6）与每秒 12 次速率上限；已接到协议确认、新技能上槽、暂停换装。
+
+### 敌人性能（性能专家，enemy.gd）
+- 速度上限判断改 `length_squared()`，正常帧省掉每只敌人 2 次 `sqrt`（56 只 ≈ 6720 次/秒）；
+- `kind == "..."` 每帧字符串比较改为 `setup()` 预计算 bool；
+- 尾迹 0.035s → 0.06s 且复用同一个 `PackedVector2Array`（Line2D 重建 1600 次/秒 → 933 次/秒）；
+- 死亡碎片复用 `outline.points`，白闪颜色预计算，`game` 引用收敛。
+
+### 实测（机器负载 11%）
+| 场景 | 之前 | 现在 |
+|---|---|---|
+| bench | 5.2~6.7ms | **4.7~5.3ms** |
+| 第 21 波 | 7.0~7.6ms | **6.0~7.1ms**（p95 10.5~11.5） |

@@ -13,6 +13,12 @@ signal killed(enemy: Node, pos: Vector2, points: int, color: Color)
 const Fx := preload("res://scripts/fx.gd")
 const ARENA := Rect2(0.0, 0.0, 1280.0, 720.0)
 
+# —— 热路径常量（避免每帧构造 Color / 魔法数） ——
+const WAKE_INTERVAL := 0.06    # 尾迹采样间隔（原 0.035，视觉差异可忽略）
+const WAKE_MAX := 4            # 尾迹最多保留的采样点数
+const SHIELD_FLASH_COLOR := Color(2.4, 2.4, 2.4)
+const BOMBER_FLASH_COLOR := Color(2.6, 1.1, 0.7)
+
 var kind := "square"
 var target: Node2D
 var game: Node
@@ -51,6 +57,20 @@ var layer_cd := 2.0
 var layer_interval := 3.6
 var art_off := false
 var no_aa := false
+
+# —— 热路径预计算（setup/_ready 一次性写入，避免每帧字符串比较与重复构造） ——
+var is_shielder := false
+var is_bomber := false
+var is_layer := false
+var is_weaver := false
+var is_splitter := false
+var is_penta := false
+var is_armored := false
+var is_swift := false
+var is_volatile := false
+var flash_color := Color.WHITE
+var speed_cap := 0.0
+var speed_cap_sq := 0.0
 
 # —— 波次行为差异 ——
 var dash_gap_min := 0.9        # tri 冲刺间隔（第 20 波后缩短）
@@ -193,6 +213,14 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 			# 自爆半径随波次缓慢增长，10 波内固定 150
 			blast_radius = 150.0 + minf(2.0 * float(maxi(wave_no - 10, 0)), 40.0)
 
+	# 把每帧要用的 kind 判定预计算成 bool（game 仍读 kind 字段，保持兼容）
+	is_shielder = kind == "shielder"
+	is_bomber = kind == "bomber"
+	is_layer = kind == "layer"
+	is_weaver = kind == "weaver"
+	is_splitter = kind == "splitter"
+	is_penta = kind == "penta"
+
 	# —— 随波次成长（指数） ——
 	# 30 波之后把指数从 1.15 放缓到 1.10：满配玩家的 DPS 在 20~25 波见顶，
 	# 继续按 1.15 增长会让 35 波以后每波拖到 20 秒以上
@@ -216,6 +244,9 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 		color = Color(color.r * 1.35, color.g * 1.35, color.b * 1.35, 1.0)
 		# —— 精英词缀：每只精英随机 1 种，塑造明确的威胁类型 ——
 		affix = _roll_affix()
+		is_armored = affix == "armored"
+		is_swift = affix == "swift"
+		is_volatile = affix == "volatile"
 		match affix:
 			"armored":
 				# 更慢更硬：额外 25% 减伤，分数 +20%
@@ -243,6 +274,8 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 		c2 = Color(c2.r * scale_c / m2, c2.g * scale_c / m2,
 				c2.b * scale_c / m2, 1.0)
 	color = c2
+	# 受击白闪目标色在颜色最终确定后算一次，每帧只做 color.lerp(flash_color, k)
+	flash_color = Color(color.r * 2.1, color.g * 2.1, color.b * 2.1)
 
 
 func _ready() -> void:
@@ -252,6 +285,10 @@ func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 0
 	monitoring = false
+
+	# speed 可能在 setup 之后被 game 调整（proto_speed_mul），所以入树时再缓存上限
+	speed_cap = speed * 2.2 + 60.0
+	speed_cap_sq = speed_cap * speed_cap
 
 	var cs := CollisionShape2D.new()
 	var sh := CircleShape2D.new()
@@ -286,9 +323,9 @@ func _ready() -> void:
 	add_child(wake_line)
 
 	_build_details()
-	if kind == "shielder":
+	if is_shielder:
 		_build_shield()
-	elif kind == "bomber":
+	elif is_bomber:
 		_build_fuse_ring()
 	_build_affix_visuals()
 
@@ -476,7 +513,7 @@ func _roll_affix() -> String:
 func _build_affix_visuals() -> void:
 	if not elite:
 		return
-	if affix == "armored":
+	if is_armored:
 		# 一次性创建的六边形护甲环（半径 1.18×，暗金属色），无逐帧开销
 		var hex := PackedVector2Array()
 		for i in 6:
@@ -491,7 +528,7 @@ func _build_affix_visuals() -> void:
 		armor_ring.joint_mode = Line2D.LINE_JOINT_ROUND
 		armor_ring.z_index = 1
 		add_child(armor_ring)
-	elif affix == "swift" and wake_line != null:
+	elif is_swift and wake_line != null:
 		# 复用 wake_line：只提亮颜色并加宽，不再挂第二条尾迹
 		wake_line.width *= 1.4
 		wake_line.default_color = Color(color.r * 1.6, color.g * 1.6,
@@ -499,7 +536,7 @@ func _build_affix_visuals() -> void:
 
 
 func _affix_death(pos: Vector2) -> void:
-	if not elite or affix != "volatile" or game == null:
+	if not elite or not is_volatile or game == null:
 		return
 	# 八方向弹幕 + 六边爆裂环；只在死亡瞬间执行一次
 	for i in 8:
@@ -564,8 +601,11 @@ func _physics_process(delta: float) -> void:
 	if not alive or target == null or not is_instance_valid(target):
 		return
 
+	# 动态属性访问收敛到局部变量，每帧少几次成员查找
+	var g := game
+
 	t += delta
-	if kind == "shielder":
+	if is_shielder:
 		shield_angle = fposmod(shield_angle + shield_spin * delta, TAU)
 		if shield_flash > 0.0:
 			shield_flash -= delta
@@ -575,8 +615,8 @@ func _physics_process(delta: float) -> void:
 		var pop := 1.0 + 0.30 * k
 		scale = Vector2(pop, pop)
 		if outline != null:
-			outline.default_color = color.lerp(
-					Color(color.r * 2.1, color.g * 2.1, color.b * 2.1), k)
+			# flash_color 已在 setup 预计算，这里只做一次 lerp
+			outline.default_color = color.lerp(flash_color, k)
 	elif scale != Vector2.ONE:
 		scale = Vector2.ONE
 		if outline != null:
@@ -590,7 +630,7 @@ func _physics_process(delta: float) -> void:
 	match move_pattern:
 		0:
 			var spd0 := speed
-			if kind == "bomber" and fuse >= 0.0:
+			if is_bomber and fuse >= 0.0:
 				spd0 *= 0.55
 			var sway := dir.orthogonal() * sin(t * 1.6 + phase) * spd0 * 0.30
 			velocity = velocity.move_toward(dir * spd0 + sway, 520.0 * delta)
@@ -614,7 +654,7 @@ func _physics_process(delta: float) -> void:
 			shot_cd -= delta
 			if shot_cd <= 0.0 and dist < 560.0:
 				shot_cd = maxf(1.6, 3.2 - 0.08 * float(wave_level)) * affix_cd_mult
-				game.spawn_enemy_bullet(position, dir, 280.0)
+				g.spawn_enemy_bullet(position, dir, 280.0)
 		4:
 			var want := 190.0 + sin(t * 1.1 + phase) * 70.0
 			var oerr := dist - want
@@ -636,32 +676,35 @@ func _physics_process(delta: float) -> void:
 					var p := target as Player
 					var tt := dist / shot_speed
 					aim = ((p.position + p.velocity * tt * 0.45) - position).normalized()
-				game.spawn_enemy_bullet(position, aim, shot_speed)
+				g.spawn_enemy_bullet(position, aim, shot_speed)
 
-	if kind == "layer":
+	if is_layer:
 		layer_cd -= delta
 		if layer_cd <= 0.0:
 			layer_cd = layer_interval
-			if game != null and game.has_method("spawn_hazard"):
-				game.call("spawn_hazard", position, color, 5.0)
+			if g != null and g.has_method("spawn_hazard"):
+				g.call("spawn_hazard", position, color, 5.0)
 
 	# 靠近边界时给一个向内的修正，避免贴墙滞留
 	if position.x < 46.0 or position.x > 1234.0 or position.y < 46.0 or position.y > 674.0:
 		velocity += (ARENA.get_center() - position).normalized() * 600.0 * delta
 
 	# 限制速度上限，避免累积击退把敌人钉在墙上
-	var cap := speed * 2.2 + 60.0
-	if velocity.length() > cap:
-		velocity = velocity.normalized() * cap
+	# 用平方长度比较：正常帧只有一次乘加，超限时才做一次 sqrt 缩放
+	var v_len_sq := velocity.length_squared()
+	if v_len_sq > speed_cap_sq:
+		velocity *= speed_cap / sqrt(v_len_sq)
 
-	position += velocity * delta * (game.slow_mul if game != null else 1.0)
+	# slow_mul 每帧只读一次（game 是动态属性访问）
+	var slow: float = g.slow_mul if g != null else 1.0
+	position += velocity * delta * slow
 	rotation += spin * delta
 	if shield_line != null:
 		# 补偿本体自转：护盾在世界空间的朝向 = shield_angle
 		shield_line.rotation = shield_angle - rotation
 		shield_glow.rotation = shield_line.rotation
 		if shield_flash > 0.0:
-			shield_line.modulate = Color(2.4, 2.4, 2.4)
+			shield_line.modulate = SHIELD_FLASH_COLOR
 		else:
 			shield_line.modulate = Color.WHITE
 		shield_glow.modulate.a = 0.72 + 0.28 * sin(t * 7.0 + phase)
@@ -671,10 +714,17 @@ func _physics_process(delta: float) -> void:
 
 	wake_t -= delta
 	if wake_t <= 0.0:
-		wake_t = 0.035
-		wake.append(position)
-		if wake.size() > 4:
-			wake.remove_at(0)
+		wake_t = WAKE_INTERVAL
+		# 复用同一个 PackedVector2Array：未满则 resize 扩容，满了就原地左移，
+		# 不再每帧 append/remove_at 新建临时数组
+		var wn := wake.size()
+		if wn < WAKE_MAX:
+			wake.resize(wn + 1)
+			wn += 1
+		else:
+			for wi in range(1, WAKE_MAX):
+				wake[wi - 1] = wake[wi]
+		wake[wn - 1] = position
 		if wake_line != null:
 			# top_level：点直接用世界坐标，避免敌人旋转把尾迹甩成碎段
 			wake_line.points = wake
@@ -698,7 +748,7 @@ func _physics_process(delta: float) -> void:
 		position.y = hi.y
 		velocity.y = -absf(velocity.y) * 0.6
 
-	if kind == "bomber":
+	if is_bomber:
 		_tick_bomber(delta)
 
 
@@ -718,7 +768,7 @@ func _tick_bomber(delta: float) -> void:
 	var k := clampf(1.0 - fuse / FUSE_TIME, 0.0, 1.0)
 	var hz := 7.0 + 14.0 * k
 	var on := fmod(t * hz, 1.0) < 0.5
-	modulate = Color(2.6, 1.1, 0.7) if on else Color.WHITE
+	modulate = BOMBER_FLASH_COLOR if on else Color.WHITE
 	if fuse_ring != null:
 		fuse_ring.scale = Vector2.ONE * (0.35 + 0.65 * k)
 		fuse_ring.modulate.a = 0.30 + 0.70 * absf(sin(t * hz * 0.5))
@@ -743,7 +793,9 @@ func _explode() -> void:
 	killed.emit(self, pos, 0, col)
 	_affix_death(pos)
 	if game != null:
-		game.spawn_debris(pos, _shape_points(), col, 1.6)
+		# 死亡碎片直接复刻已建好的轮廓，避免再用 cos/sin 重新生成一遍
+		var shape_pts := outline.points if outline != null else _shape_points()
+		game.spawn_debris(pos, shape_pts, col, 1.6)
 		if game.has_method("spawn_hazard"):
 			game.call("spawn_hazard", pos, col, 2.0)
 		game.add_grid_ripple(pos, 2.0, 0.7)
@@ -763,7 +815,7 @@ func damage(amount: int, from_dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive:
 		return
 	# shielder：护盾弧朝向玩家时减伤 50%。不依赖美术节点，--noenemyart 下依然生效
-	if kind == "shielder" and target != null and is_instance_valid(target):
+	if is_shielder and target != null and is_instance_valid(target):
 		var tp := target.position - position
 		if tp.length_squared() > 1.0:
 			var tdir := tp.normalized()
@@ -780,7 +832,7 @@ func damage(amount: int, from_dir: Vector2 = Vector2.ZERO) -> void:
 							5, 150.0, 2.2, tdir, 80.0)
 	# armored 精英：额外 25% 减伤，与 shielder 护盾独立乘算。
 	# 小数余量跨命中累计，避免 1 点伤害取整后完全免疫
-	if affix == "armored":
+	if is_armored:
 		affix_accum += float(amount) * 0.25
 		var blocked := int(affix_accum)
 		affix_accum -= float(blocked)
@@ -795,13 +847,15 @@ func _die() -> void:
 	alive = false
 	# 第 20 波后的"chirp"：分裂体多裂一只。
 	# game 的击杀回调固定补 2 只，这里追加第 3 只（call_deferred 保证在清场检查前后都安全）
-	if kind == "splitter" and wave_level >= 20 and game != null:
+	if is_splitter and wave_level >= 20 and game != null:
 		if game.has_method("spawn_split_child"):
 			game.call_deferred("spawn_split_child", position, 2)
 	killed.emit(self, position, points, color)
 	_affix_death(position)
 	# 所有敌人死亡都留下自己轮廓的碎片；精英/大型给更强的初速
-	game.spawn_debris(position, _shape_points(), color, 1.4 if (elite or kind == "penta") else 0.8)
-	if kind == "weaver":
+	# 轮廓已在 _ready 建好，直接复用，避免用 cos/sin 重新生成
+	var shape_pts := outline.points if outline != null else _shape_points()
+	game.spawn_debris(position, shape_pts, color, 1.4 if (elite or is_penta) else 0.8)
+	if is_weaver:
 		game.add_grid_ripple(position, 1.2, 0.55)
 	queue_free()
