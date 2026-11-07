@@ -552,7 +552,7 @@ func _process(delta: float) -> void:
 			combo = 0
 			_update_hud()
 	if kill_clock > 2.2 and multiplier > 1.0:
-		multiplier = maxf(1.0, multiplier - 0.70 * delta)
+		multiplier = maxf(1.0, multiplier - 0.50 * delta)
 		mark_hud()
 
 	if state != "wave":
@@ -1015,6 +1015,10 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 	kills += 1
 	combo += 1
 	combo_t = 1.6
+	if combo > 1 and combo % 25 == 0:
+		# 连杀里程碑：每 25 连掉一个道具，鼓励保持倍率
+		spawn_pickup.call_deferred(pos)
+		toast("STREAK %d  ·  DROP" % combo, Color(2.4, 2.0, 0.6))
 	if combo > 1 and combo % 10 == 0 and player != null:
 		toast("CHAIN  x%d" % combo, Color(2.6, 1.2, 2.2))
 		Fx.ring(self, player.position, Color(2.0, 1.2, 2.6), 180.0, 0.5)
@@ -1026,7 +1030,7 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 	var big: bool = points >= 40 or is_elite or is_boss
 	arena_node.add_ripple(pos, 2.2 if is_boss else 1.0)
 	var old_mult := multiplier
-	multiplier = minf(9.9, multiplier + 0.05)
+	multiplier = minf(9.9, multiplier + 0.06)
 	var gain := int(round(float(points) * multiplier))
 	score += gain
 	kill_clock = 0.0
