@@ -25,25 +25,25 @@ const TitleScript := preload("res://scripts/title.gd")
 const PauseScript := preload("res://scripts/pause_menu.gd")
 const SAVE_PATH := "user://geometry_war.cfg"
 const PROTOCOLS := [
-	{"id": "proto_overclock", "title": "OVERCLOCK", "desc": "敌人血量 +25%
+	{"id": "proto_overclock", "min_wave": 1, "weight": 1.2, "title": "OVERCLOCK", "desc": "敌人血量 +25%
 掉落上限 12 · 分数 +25%", "color": Color(2.4, 1.6, 0.6)},
-	{"id": "proto_blitz", "title": "BLITZ", "desc": "敌人移速 +30%
+	{"id": "proto_blitz", "min_wave": 3, "weight": 1.0, "title": "BLITZ", "desc": "敌人移速 +30%
 敌人血量 -15% · 分数 +20%", "color": Color(2.6, 0.8, 0.5)},
-	{"id": "proto_truce", "title": "TRUCE", "desc": "本波无精英
+	{"id": "proto_truce", "min_wave": 4, "weight": 0.8, "title": "TRUCE", "desc": "本波无精英
 立即 +1 重抽", "color": Color(0.6, 1.6, 2.4)},
-	{"id": "proto_treasure", "title": "TREASURE HUNT", "desc": "额外 3 个拾取 · 上限 10
+	{"id": "proto_treasure", "min_wave": 1, "weight": 1.0, "title": "TREASURE HUNT", "desc": "额外 3 个拾取 · 上限 10
 敌人血量 +15% · 分数 +10%", "color": Color(2.6, 2.0, 0.4)},
-	{"id": "proto_swarm", "title": "SWARM", "desc": "生成数 +8
+	{"id": "proto_swarm", "min_wave": 4, "weight": 1.0, "title": "SWARM", "desc": "生成数 +8
 敌人血量 -25% · 分数 +25%", "color": Color(2.2, 1.0, 2.4)},
-	{"id": "proto_surge", "title": "SKILL SURGE", "desc": "技能冷却 -30% · 技能伤害 +15%
+	{"id": "proto_surge", "min_wave": 1, "weight": 1.0, "title": "SKILL SURGE", "desc": "技能冷却 -30% · 技能伤害 +15%
 敌人血量 +15% · 分数 +15%", "color": Color(0.6, 2.2, 1.6)},
-	{"id": "proto_siege", "title": "SIEGE", "desc": "敌人血量 +40%
+	{"id": "proto_siege", "min_wave": 5, "weight": 0.8, "title": "SIEGE", "desc": "敌人血量 +40%
 生成数 -25% · 分数 +30%", "color": Color(1.6, 1.4, 2.6)},
-	{"id": "proto_glass", "title": "GLASS ENGINE", "desc": "你的伤害 +30% · 分数 +40%
+	{"id": "proto_glass", "min_wave": 4, "weight": 0.9, "title": "GLASS ENGINE", "desc": "你的伤害 +30% · 分数 +40%
 敌人血量 +10%", "color": Color(2.4, 0.6, 2.2)},
-	{"id": "proto_drought", "title": "DROUGHT", "desc": "本波不掉落任何道具
+	{"id": "proto_drought", "min_wave": 6, "weight": 0.7, "title": "DROUGHT", "desc": "本波不掉落任何道具
 伤害 +40% · 分数 +100%", "color": Color(2.0, 1.2, 0.8)},
-	{"id": "proto_elitehunt", "title": "ELITE HUNT", "desc": "精英概率 +15%
+	{"id": "proto_elitehunt", "min_wave": 7, "weight": 0.9, "title": "ELITE HUNT", "desc": "精英概率 +15%
 分数 +30%", "color": Color(2.6, 0.9, 1.4)},
 ]
 
@@ -139,6 +139,7 @@ var proto_elite_add := 0.0
 var proto_bonus_pickups := 0
 var proto_no_elite := false
 var proto_spawn_bonus := 0
+var last_protocol_id := ""
 var elite_wave := false
 var skill_cd := {}
 var drones: Array = []
@@ -1306,6 +1307,10 @@ func _check_wave_clear() -> void:
 	if perfect:
 		text = "PERFECT WAVE\n+%d" % bonus
 	announce(text, Color(1.4, 2.6, 0.9), 0.9)
+	# BOSS 前提醒：下一波是 BOSS 时提示可以暂停换装
+	if (wave + 1) % 5 == 0 and not active_skills.is_empty():
+		await get_tree().create_timer(0.5, true, false, true).timeout
+		toast("BOSS NEXT — ESC TO SWAP SKILLS", Color(2.4, 1.6, 0.6))
 	_clear_sequence()
 	Fx.shockwave(self, ARENA.get_center(), 0.060, 1.10, 0.70)
 	arena_node.add_ripple(ARENA.get_center(), 2.4)
@@ -2137,16 +2142,61 @@ func _roll_upgrades(count: int) -> Array:
 	return out
 
 
+func _protocol_ok(p: Dictionary) -> bool:
+	var id := str(p["id"])
+	if wave < int(p.get("min_wave", 1)):
+		return false
+	if id == last_protocol_id:
+		return false
+	if id == "proto_surge" and active_skills.is_empty():
+		return false
+	if (id == "proto_siege" or id == "proto_elitehunt") and elite_wave:
+		return false
+	if id == "proto_drought" and wave % 11 == 0:
+		return false
+	if id == "proto_truce" and wave >= 40:
+		return false
+	return true
+
+
+func _protocol_candidates() -> Array:
+	var out: Array = []
+	for p in PROTOCOLS:
+		if _protocol_ok(p):
+			out.append(p)
+	return out
+
+
+func _pick_protocol(pool: Array) -> Dictionary:
+	# 按 weight 加权抽 1 个（取出后从池里移除，保证两张不重复）
+	var total := 0.0
+	for p in pool:
+		total += float(p.get("weight", 1.0))
+	var roll := randf() * total
+	for i in pool.size():
+		roll -= float(pool[i].get("weight", 1.0))
+		if roll <= 0.0:
+			return pool[i]
+	return pool[pool.size() - 1]
+
+
 func _show_protocol_draft() -> void:
-	var pool := PROTOCOLS.duplicate()
-	pool.shuffle()
+	var pool := _protocol_candidates()
 	var cards: Array = []
-	for i in mini(2, pool.size()):
-		var c: Dictionary = pool[i].duplicate()
+	var picks := mini(2, pool.size())
+	for i in picks:
+		var chosen := _pick_protocol(pool)
+		pool.erase(chosen)
+		var c: Dictionary = chosen.duplicate()
 		c["max"] = 1
 		c["level"] = 0
 		c["kind"] = "proto"
 		cards.append(c)
+	# 候选不足 2 条时用 SAFE PASS 补位
+	while cards.size() < 2:
+		cards.append({"id": "proto_safe", "title": "SAFE PASS", "desc": "本波不做任何改动
+立即 +500 分",
+				"color": Color(0.6, 1.8, 1.8), "max": 1, "level": 0, "kind": "proto"})
 	var picked := ""
 	if autoplay:
 		picked = str(cards[randi() % cards.size()]["id"])
@@ -2207,6 +2257,9 @@ func _apply_protocol(id: String) -> void:
 		"proto_elitehunt":
 			proto_elite_add = 0.15
 			proto_score_mul = 1.30
+		"proto_safe":
+			score += 500
+			mark_hud()
 	var data := {}
 	for p in PROTOCOLS:
 		if str(p["id"]) == id:
@@ -2217,6 +2270,7 @@ func _apply_protocol(id: String) -> void:
 		toast("PROTOCOL  " + label, data["color"])
 	for i in proto_bonus_pickups:
 		spawn_pickup(Vector2(randf_range(180.0, 1100.0), randf_range(160.0, 560.0)), "", true)
+	last_protocol_id = id
 	if autoplay and _has_arg("--protocollog"):
 		print("PROTOCOL wave=%d %s" % [wave, id])
 
