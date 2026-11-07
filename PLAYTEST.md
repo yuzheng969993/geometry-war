@@ -955,3 +955,16 @@ Area2D + CollisionShape + 轮廓 Line2D + 填充 Polygon2D + 尾迹 Line2D + 内
 
 启动耗时未明显变化（8 秒素材 = 176k 采样，GDScript 合成一次完成）；
 第 21 波 avg 6.8~7.0ms，与加入音乐前持平。
+
+---
+
+## 迭代 43 · 2026-11-07：标题界面 + 最高分存档
+
+- 新增 `scripts/title.gd`：几何风标题页（GEOMETRY WAR / NEON·SURVIVE·ESCALATE /
+  BEST 分数 / 闪烁的 PRESS SPACE TO START / 操作提示）。
+- 最高分用 `ConfigFile` 存在 `user://geometry_war.cfg`，游戏结束时写入。
+- 标题期间隐藏 HUD，按空格后恢复并开始第 1 波。
+- **自动化流程不受影响**：带任意命令行参数（`--autoplay` / `--perf` / `--bench` 等）
+  时直接开局；`--title` 可强制显示标题页用于截图回归。
+
+验证：`--title --shot=1.6` 截图确认布局；`--autoplay` 仍从第 1 波正常开始。

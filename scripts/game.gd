@@ -21,6 +21,8 @@ const MissileScript := preload("res://scripts/missile.gd")
 const MineScript := preload("res://scripts/mine.gd")
 const WellScript := preload("res://scripts/well.gd")
 const HazardScript := preload("res://scripts/hazard.gd")
+const TitleScript := preload("res://scripts/title.gd")
+const SAVE_PATH := "user://geometry_war.cfg"
 
 const UPGRADES := [
 	{"id": "rapid", "title": "RAPID FIRE", "desc": "射速 +18%", "max": 5,
@@ -205,7 +207,17 @@ func _ready() -> void:
 	if _has_arg("--bench"):
 		bench_mode = true
 		_bench_scene()
-	start_wave()
+	# 调试/自动化参数直接开局；正常启动先过标题界面
+	var show_title := _has_arg("--title") or OS.get_cmdline_user_args().is_empty()
+	if show_title and not bench_mode:
+		var t: CanvasLayer = TitleScript.new()
+		t.setup(_load_best())
+		t.started.connect(_on_title_started)
+		add_child(t)
+		if hud != null:
+			hud.visible = false
+	else:
+		start_wave()
 
 
 func _has_arg(prefix: String) -> bool:
@@ -1110,6 +1122,7 @@ func _game_over() -> void:
 	punch(0.08)
 	announce("GAME OVER\nPRESS  [R]  TO RESTART", Color(2.6, 0.5, 0.6), 9999.0)
 	Sfx.play("gameover")
+	_save_best()
 
 
 func _skill_lvl(id: String) -> int:
@@ -1895,6 +1908,27 @@ func push_enemies(center: Vector2, radius: float, force: float) -> void:
 		if dist > 0.01 and dist < radius:
 			var f := (1.0 - dist / radius) * force
 			e.knockback(d / dist * f)
+
+
+func _on_title_started() -> void:
+	if hud != null:
+		hud.visible = true
+	start_wave()
+
+
+func _load_best() -> int:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return 0
+	return int(cfg.get_value("score", "best", 0))
+
+
+func _save_best() -> void:
+	if score <= _load_best():
+		return
+	var cfg := ConfigFile.new()
+	cfg.set_value("score", "best", score)
+	cfg.save(SAVE_PATH)
 
 
 func _check_mult_threshold(old: float) -> void:
