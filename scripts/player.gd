@@ -246,7 +246,8 @@ func _physics_process(delta: float) -> void:
 		if move.length() > 0.01:
 			dir = move.normalized()
 
-	velocity = velocity.move_toward(dir * SPEED * speed_scale, ACCEL * delta)
+	var move_mul: float = game.proto_move_mul if game != null else 1.0
+	velocity = velocity.move_toward(dir * SPEED * speed_scale * move_mul, ACCEL * delta)
 	position += velocity * delta
 	position.x = clampf(position.x, ARENA.position.x + BOUND, ARENA.end.x - BOUND)
 	position.y = clampf(position.y, ARENA.position.y + BOUND, ARENA.end.y - BOUND)
@@ -344,7 +345,8 @@ func _spawn_ghost() -> void:
 
 
 func _shoot() -> void:
-	fire_cd = FIRE_INTERVAL * fire_interval_scale
+	var fire_mul: float = game.proto_fire_mul if game != null else 1.0
+	fire_cd = FIRE_INTERVAL * fire_interval_scale / maxf(fire_mul, 0.01)
 	var count := 1 + extra_bullets
 	for i in count:
 		var off := (float(i) - (count - 1) * 0.5) * 0.10

@@ -43,7 +43,7 @@ const PROTOCOLS := [
 敌人血量 +10%", "color": Color(2.4, 0.6, 2.2)},
 	{"id": "proto_drought", "min_wave": 6, "weight": 0.7, "title": "DROUGHT", "desc": "本波不掉落任何道具
 伤害 +40% · 分数 +100%", "color": Color(2.0, 1.2, 0.8)},
-	{"id": "proto_elitehunt", "min_wave": 7, "weight": 0.9, "title": "ELITE HUNT", "desc": "精英概率 +15%
+	{"id": "proto_elitehunt", "min_wave": 7, "weight": 0.9, "title": "ELITE HUNT", "desc": "精英概率 +15%，精英必带爆裂词缀
 分数 +30%", "color": Color(2.6, 0.9, 1.4)},
 ]
 
@@ -139,6 +139,12 @@ var proto_elite_add := 0.0
 var proto_bonus_pickups := 0
 var proto_no_elite := false
 var proto_spawn_bonus := 0
+var proto_affix_volatile := false
+var proto_fire_mul := 1.0
+var proto_move_mul := 1.0
+var proto_mult_gain := 0.0
+var proto_no_shield := false
+var boss_hp_tax := 1.0
 var last_protocol_id := ""
 var elite_wave := false
 var skill_cd := {}
@@ -797,12 +803,23 @@ func start_wave() -> void:
 	proto_bonus_pickups = 0
 	proto_no_elite = false
 	proto_spawn_bonus = 0
+	proto_affix_volatile = false
+	proto_fire_mul = 1.0
+	proto_move_mul = 1.0
+	proto_mult_gain = 0.0
+	proto_no_shield = false
 	laser_cd = 3.5
 	if wave % 5 == 0:
 		spawn_left = 0
 		wave_burst = false
 		wave_label.text = "WAVE  %d   BOSS" % wave
-		announce("BOSS INCOMING", Color(2.6, 0.7, 0.5), 1.2)
+		if active_skills.is_empty():
+			announce("BOSS INCOMING", Color(2.6, 0.7, 0.5), 1.2)
+		else:
+			announce("BOSS INCOMING
+ESC TO SWAP SKILLS", Color(2.6, 0.7, 0.5), 1.4)
+			if player != null:
+				Fx.slot_pulse(self, player.position, Color(2.4, 1.6, 0.6))
 		Sfx.play("wave")
 		await get_tree().create_timer(1.6, true, false, true).timeout
 		if state == "wave":
@@ -1028,13 +1045,15 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 		hit_dmg *= 2
 	hit_dmg = maxi(1, int(round(float(hit_dmg) * proto_dmg_mul)))
 	e.damage(hit_dmg, b.velocity.normalized())
-	Fx.burst(self, b.position, Color(0.9, 2.2, 2.6), 12, 260.0, 4.2,
+	# 高密度时降低命中特效密度（视觉 LOD）：50+ 同屏时粒子减半、跳过小环
+	var dense := enemies.size() > 40
+	Fx.burst(self, b.position, Color(0.9, 2.2, 2.6), 8 if dense else 12, 260.0, 4.2,
 			b.velocity.normalized(), 70.0, true)
 	if is_crit:
 		if crack_cd <= 0.0:
 			crack_cd = 0.16
 			Fx.crack(self, b.position, Color(2.4, 1.9, 0.8), 0.85)
-	if Fx.budget("fx_ring") < 12:
+	if not dense and Fx.budget("fx_ring") < 12:
 		Fx.ring(self, b.position, Color(0.9, 2.2, 2.6), 26.0, 0.20, 4, 6.0)
 	# 命中不再抖屏：每秒几十次累积会让画面持续颤动（花眼的主因）
 	add_grid_ripple(b.position, 0.40, 0.45)
@@ -1054,7 +1073,8 @@ func _spawn_boss(n: int) -> void:
 	# 审计：原公式只算主炮，满配时玩家总 DPS 是主炮的 3 倍以上，BOSS 恒定 1 秒死
 	var total := _total_dps_est()
 	# 满配主炮单体约 330 DPS、技能约 +200% → 总约 1000 DPS；目标时长约 12~18 秒
-	var target_hp := maxi(300, int(total * 0.45 * (6.0 + 0.7 * float(n - 1))))
+	var target_hp := maxi(300, int(total * 0.45 * (6.0 + 0.7 * float(n - 1)) * boss_hp_tax))
+	boss_hp_tax = 1.0
 	boss_node.max_hp = target_hp
 	boss_node.hp = target_hp
 	boss_node.points = int(target_hp * 2)
@@ -1221,6 +1241,8 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 	arena_node.add_ripple(pos, 2.2 if is_boss else 1.0)
 	var old_mult := multiplier
 	multiplier = minf(9.9, multiplier + 0.06)
+	if is_elite and proto_mult_gain > 0.0:
+		multiplier = minf(9.9, multiplier + proto_mult_gain)
 	var gain := int(round(float(points) * multiplier * proto_score_mul))
 	score += gain
 	kill_clock = 0.0
@@ -2036,7 +2058,10 @@ func collect_pickup(kind: String, pos: Vector2) -> void:
 			col = Color(2.6, 2.2, 0.4)
 			text = "MULTISHOT +1"
 		"shield":
-			if player.shields < 3:
+			if proto_no_shield:
+				score += 250
+				text = "+250"
+			elif player.shields < 3:
 				player.add_shield()
 				text = "SHIELD +1"
 			else:
@@ -2236,9 +2261,11 @@ func _apply_protocol(id: String) -> void:
 			proto_speed_mul = 1.30
 			proto_hp_mul = 0.85
 			proto_score_mul = 1.20
+			proto_fire_mul = 1.15
 		"proto_truce":
 			proto_no_elite = true
 			rerolls += 1
+			boss_hp_tax = 1.20
 		"proto_treasure":
 			proto_hp_mul = 1.15
 			proto_drop_cap = 10
@@ -2263,6 +2290,11 @@ func _apply_protocol(id: String) -> void:
 			proto_dmg_mul = 1.30
 			proto_score_mul = 1.40
 			proto_hp_mul = 1.10
+			proto_move_mul = 0.80
+			proto_no_shield = true
+			if player != null:
+				player.shields = 0
+				player._update_shield()
 		"proto_drought":
 			proto_drop_cap = 0
 			proto_dmg_mul = 1.40
@@ -2270,6 +2302,9 @@ func _apply_protocol(id: String) -> void:
 		"proto_elitehunt":
 			proto_elite_add = 0.15
 			proto_score_mul = 1.30
+			proto_mult_gain = 0.10
+			# 联动：本波精英必带爆裂词缀（与敌人词缀系统显式挂钩）
+			proto_affix_volatile = true
 		"proto_safe":
 			score += 500
 			mark_hud()
@@ -2758,6 +2793,11 @@ func _loadout_test() -> void:
 
 
 func _protocol_test() -> void:
+	var forced := _arg_value("--prototest=")
+	if forced != "":
+		await get_tree().create_timer(1.0).timeout
+		_apply_protocol(forced)
+		return
 	await get_tree().create_timer(1.2).timeout
 	_show_protocol_draft()
 

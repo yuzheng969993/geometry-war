@@ -501,7 +501,11 @@ func _build_fuse_ring() -> void:
 
 
 func _roll_affix() -> String:
-	# 仅精英调用；用全局 randf，配合 --seed 可复现
+	# 仅精英调用；ELITE HUNT 协议期间精英必带爆裂词缀（协议 × 词缀联动）
+	if game != null and bool(game.get("proto_affix_volatile")):
+		if "--affixlog" in OS.get_cmdline_user_args():
+			print("AFFIX volatile (ELITE HUNT)")
+		return "volatile"
 	var roll := randf()
 	if roll < 0.34:
 		return "armored"
