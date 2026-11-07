@@ -30,6 +30,10 @@ var wave_level := 1
 var spin := 0.0
 var alive := true
 var elite := false
+var affix := ""                # 精英词缀：armored / swift / volatile
+var affix_cd_mult := 1.0       # swift：冲刺/射击冷却倍率
+var affix_accum := 0.0         # armored：25% 减伤的小数余量
+var armor_ring: Line2D
 var aura: Line2D
 var detail: Node2D
 var wake_line: Line2D
@@ -210,6 +214,23 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 		points = int(points * 3)
 		blast_radius *= 1.15
 		color = Color(color.r * 1.35, color.g * 1.35, color.b * 1.35, 1.0)
+		# —— 精英词缀：每只精英随机 1 种，塑造明确的威胁类型 ——
+		affix = _roll_affix()
+		match affix:
+			"armored":
+				# 更慢更硬：额外 25% 减伤，分数 +20%
+				speed *= 0.85
+				points = int(round(float(points) * 1.20))
+			"swift":
+				# 更快更脆：速度 +35%，冲刺/射击冷却 -25%，HP -20%，分数 +10%
+				speed *= 1.35
+				hp = int(round(float(hp) * 0.80))
+				affix_cd_mult = 0.75
+				points = int(round(float(points) * 1.10))
+			"volatile":
+				# 死亡时八方向弹幕 + 六边爆裂环，分数 +25%
+				points = int(round(float(points) * 1.25))
+		shot_cd *= affix_cd_mult
 
 	# 同种敌人色相微差 + 随波次整体偏移
 	var scale_c := maxf(color.r, maxf(color.g, color.b))
@@ -269,6 +290,7 @@ func _ready() -> void:
 		_build_shield()
 	elif kind == "bomber":
 		_build_fuse_ring()
+	_build_affix_visuals()
 
 
 	var trail: CPUParticles2D = null
@@ -301,7 +323,7 @@ func _ready() -> void:
 		aura.z_index = -1
 		add_child(aura)
 
-	dash_cd = randf_range(dash_gap_min, dash_gap_max)
+	dash_cd = randf_range(dash_gap_min, dash_gap_max) * affix_cd_mult
 
 
 func _star_points() -> PackedVector2Array:
@@ -441,6 +463,51 @@ func _build_fuse_ring() -> void:
 	add_child(fuse_ring)
 
 
+func _roll_affix() -> String:
+	# 仅精英调用；用全局 randf，配合 --seed 可复现
+	var roll := randf()
+	if roll < 0.34:
+		return "armored"
+	if roll < 0.67:
+		return "swift"
+	return "volatile"
+
+
+func _build_affix_visuals() -> void:
+	if not elite:
+		return
+	if affix == "armored":
+		# 一次性创建的六边形护甲环（半径 1.18×，暗金属色），无逐帧开销
+		var hex := PackedVector2Array()
+		for i in 6:
+			var a := TAU * float(i) / 6.0
+			hex.append(Vector2(cos(a), sin(a)) * radius * 1.18)
+		armor_ring = Line2D.new()
+		armor_ring.points = hex
+		armor_ring.closed = true
+		armor_ring.width = 2.2
+		armor_ring.default_color = Color(0.62, 0.68, 0.78, 0.88)
+		armor_ring.antialiased = not no_aa
+		armor_ring.joint_mode = Line2D.LINE_JOINT_ROUND
+		armor_ring.z_index = 1
+		add_child(armor_ring)
+	elif affix == "swift" and wake_line != null:
+		# 复用 wake_line：只提亮颜色并加宽，不再挂第二条尾迹
+		wake_line.width *= 1.4
+		wake_line.default_color = Color(color.r * 1.6, color.g * 1.6,
+				color.b * 1.6, 0.30)
+
+
+func _affix_death(pos: Vector2) -> void:
+	if not elite or affix != "volatile" or game == null:
+		return
+	# 八方向弹幕 + 六边爆裂环；只在死亡瞬间执行一次
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		game.spawn_enemy_bullet(pos, Vector2.RIGHT.rotated(a), 200.0)
+	Fx.ring(game, pos, color, radius * 3.0, 0.45, 6, 2.5)
+
+
 func _shape_points() -> PackedVector2Array:
 	if kind == "tri":
 		return PackedVector2Array([
@@ -532,7 +599,7 @@ func _physics_process(delta: float) -> void:
 			velocity = velocity.move_toward(dir * speed * 0.7 + sway2, 300.0 * delta)
 			dash_cd -= delta
 			if dash_cd <= 0.0:
-				dash_cd = randf_range(dash_gap_min, dash_gap_max)
+				dash_cd = randf_range(dash_gap_min, dash_gap_max) * affix_cd_mult
 				velocity = dir.rotated(randf_range(-0.35, 0.35)) * dash_speed
 		2:
 			var wobble := dir.rotated(sin(t * 2.2 + phase) * 0.7)
@@ -546,7 +613,7 @@ func _physics_process(delta: float) -> void:
 			velocity = velocity.move_toward(dir * speed + sway, 420.0 * delta)
 			shot_cd -= delta
 			if shot_cd <= 0.0 and dist < 560.0:
-				shot_cd = maxf(1.6, 3.2 - 0.08 * float(wave_level))
+				shot_cd = maxf(1.6, 3.2 - 0.08 * float(wave_level)) * affix_cd_mult
 				game.spawn_enemy_bullet(position, dir, 280.0)
 		4:
 			var want := 190.0 + sin(t * 1.1 + phase) * 70.0
@@ -563,7 +630,7 @@ func _physics_process(delta: float) -> void:
 			shot_cd -= delta
 			if shot_cd <= 0.0 and dist < 620.0:
 				# 射速略降（相比旧曲线），但更远的保持距离 + 更快的弹速
-				shot_cd = maxf(1.45, 2.9 - 0.045 * float(wave_level))
+				shot_cd = maxf(1.45, 2.9 - 0.045 * float(wave_level)) * affix_cd_mult
 				var aim := dir
 				if target is Player:
 					var p := target as Player
@@ -674,6 +741,7 @@ func _explode() -> void:
 	# 自爆不给分，但仍走 killed 信号让 game 从敌人列表移除并检查清场
 	points = 0
 	killed.emit(self, pos, 0, col)
+	_affix_death(pos)
 	if game != null:
 		game.spawn_debris(pos, _shape_points(), col, 1.6)
 		if game.has_method("spawn_hazard"):
@@ -710,6 +778,13 @@ func damage(amount: int, from_dir: Vector2 = Vector2.ZERO) -> void:
 					Fx.burst(game, position + tdir * radius * 1.3,
 							Color(color.r * 1.6, color.g * 1.6, color.b * 1.6),
 							5, 150.0, 2.2, tdir, 80.0)
+	# armored 精英：额外 25% 减伤，与 shielder 护盾独立乘算。
+	# 小数余量跨命中累计，避免 1 点伤害取整后完全免疫
+	if affix == "armored":
+		affix_accum += float(amount) * 0.25
+		var blocked := int(affix_accum)
+		affix_accum -= float(blocked)
+		amount -= blocked
 	hp -= amount
 	flash = 0.06
 	if hp <= 0:
@@ -724,6 +799,7 @@ func _die() -> void:
 		if game.has_method("spawn_split_child"):
 			game.call_deferred("spawn_split_child", position, 2)
 	killed.emit(self, position, points, color)
+	_affix_death(position)
 	# 所有敌人死亡都留下自己轮廓的碎片；精英/大型给更强的初速
 	game.spawn_debris(position, _shape_points(), color, 1.4 if (elite or kind == "penta") else 0.8)
 	if kind == "weaver":

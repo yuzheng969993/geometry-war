@@ -22,6 +22,7 @@ const MineScript := preload("res://scripts/mine.gd")
 const WellScript := preload("res://scripts/well.gd")
 const HazardScript := preload("res://scripts/hazard.gd")
 const TitleScript := preload("res://scripts/title.gd")
+const PauseScript := preload("res://scripts/pause_menu.gd")
 const SAVE_PATH := "user://geometry_war.cfg"
 const SKILL_CD_IDS := ["skill_lance", "skill_nova", "skill_tesla", "skill_missile",
 		"skill_well", "skill_mine"]
@@ -108,6 +109,7 @@ var skill_cd := {}
 var drones: Array = []
 var skill_hud_t := 0.0
 var music_t := 0.0
+var pause_menu: CanvasLayer
 var crack_cd := 0.0
 var rerolls := 3
 var aura_tick := 0.0
@@ -169,6 +171,7 @@ func _ready() -> void:
 	_setup_vignette()
 	_setup_hud()
 	_setup_upgrade_ui()
+	_setup_pause_menu()
 	_spawn_player()
 	if _has_arg("--shot"):
 		_auto_shot()
@@ -211,6 +214,8 @@ func _ready() -> void:
 	var sw := _arg_value("--startwave=")
 	if sw != "":
 		wave = maxi(int(sw) - 1, 0)
+	if _has_arg("--pausetest"):
+		_pause_test()
 	if _has_arg("--evotest"):
 		_evo_test()
 	if _has_arg("--clearfx"):
@@ -478,6 +483,46 @@ func _setup_hud() -> void:
 		stats_label.visible = false
 	_update_hud()
 	_update_stats()
+
+
+func _setup_pause_menu() -> void:
+	pause_menu = PauseScript.new()
+	pause_menu.resumed.connect(_resume_game)
+	pause_menu.quit_requested.connect(_quit_game)
+	add_child(pause_menu)
+
+
+func _quit_game() -> void:
+	get_tree().paused = false
+	get_tree().quit()
+
+
+func _resume_game() -> void:
+	get_tree().paused = false
+	if pause_menu != null:
+		pause_menu.close()
+
+
+func _toggle_pause() -> void:
+	if pause_menu == null:
+		return
+	if get_tree().paused:
+		_resume_game()
+	else:
+		get_tree().paused = true
+		pause_menu.open()
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_ESCAPE:
+		if state == "over":
+			return
+		if upgrade_ui != null and upgrade_ui.visible:
+			return
+		if pause_menu != null and not pause_menu.visible:
+			_toggle_pause()
 
 
 func _setup_upgrade_ui() -> void:
@@ -1036,6 +1081,8 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 	kills += 1
 	combo += 1
 	combo_t = 1.6
+	if combo > 1 and combo % 30 == 0:
+		_overload_blast()
 	if combo > 1 and combo % 25 == 0:
 		# 连杀里程碑：每 25 连掉一个道具，鼓励保持倍率
 		spawn_pickup.call_deferred(pos)
@@ -1161,6 +1208,20 @@ func _check_wave_clear() -> void:
 	await get_tree().create_timer(1.4, true, false, true).timeout
 	if state == "clear":
 		_show_upgrade_draft()
+
+
+func _overload_blast() -> void:
+	# 连杀超载：CHAIN 每 30 的倍数，以玩家为中心打一发冲击
+	if player == null:
+		return
+	var c := player.position
+	var dmg := int(round(30.0 * _wave_scale()))
+	_damage_radius(c, 280.0, dmg, true)
+	Fx.ring(self, c, Color(2.6, 1.7, 0.6), 330.0, 0.6, 12, 1.7)
+	Fx.starburst(self, c, Color(2.6, 1.9, 0.6), 18, 320.0, 0.5)
+	flash(0.10, 0.30)
+	toast("OVERLOAD  x%d" % combo, Color(2.6, 2.0, 0.5))
+	Sfx.play("explode")
 
 
 func _clear_sequence() -> void:
@@ -2324,6 +2385,11 @@ func _apply_ablation(list: String) -> void:
 			"bullets":
 				if player != null:
 					player.auto_fire = false
+
+
+func _pause_test() -> void:
+	await get_tree().create_timer(1.2).timeout
+	_toggle_pause()
 
 
 func _evo_test() -> void:
