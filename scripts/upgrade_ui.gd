@@ -12,6 +12,7 @@ extends CanvasLayer
 #   离开鼠标造成 enter/exit 抖动。全程只换已有 StyleBox，无 Tween、无重建。
 
 signal chosen(id: String)
+signal reroll_requested
 
 const CARD_Y := 214.0
 const CARD_H := 292.0
@@ -21,6 +22,7 @@ const GOLD_HOT := Color(2.7, 2.25, 0.85, 1.0)
 const GOLD_TEXT := Color(1.0, 0.82, 0.35)
 
 var cards: Array = []
+var reroll_left := 0
 var buttons: Array[Button] = []
 var title: Label
 var hint: Label
@@ -64,8 +66,10 @@ func _build() -> void:
 	add_child(hint)
 
 
-func show_cards(list: Array, title_text := "WAVE CLEARED — CHOOSE AN UPGRADE") -> void:
+func show_cards(list: Array, title_text := "WAVE CLEARED — CHOOSE AN UPGRADE",
+		rerolls := 0) -> void:
 	title.text = title_text
+	reroll_left = rerolls
 	cards = list
 	for b in buttons:
 		if is_instance_valid(b):
@@ -89,6 +93,8 @@ func show_cards(list: Array, title_text := "WAVE CLEARED — CHOOSE AN UPGRADE")
 	for i in n:
 		keys.append(str(i + 1))
 	hint.text = "CLICK A CARD   /   PRESS  " + "  ".join(keys)
+	if reroll_left > 0:
+		hint.text += "      ·      [R]  REROLL  %d" % reroll_left
 	for i in n:
 		var data: Dictionary = list[i]
 		var b := _make_card(data, i, w)
@@ -366,6 +372,10 @@ func _input(event: InputEvent) -> void:
 				idx = 2
 			KEY_4:
 				idx = 3
+		if event.keycode == KEY_R and reroll_left > 0:
+			reroll_left -= 1
+			reroll_requested.emit()
+			return
 		if idx >= 0 and idx < cards.size():
 			_choose(str(cards[idx]["id"]))
 

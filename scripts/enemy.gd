@@ -195,7 +195,9 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 	var wv := maxi(wave_no - 1, 0)
 	# 20 波后开始平滑换挡：玩家主炮在第 20 波封顶，继续按 1.15 增长会让
 	# 24 波起清波时间失控（审计：30 波 11.5s、40 波 25.7s）
-	var hp_mult := pow(1.15, float(mini(wv, 19))) * pow(1.09, float(maxi(wv - 19, 0)))
+	var hp_mult := pow(1.15, float(mini(wv, 19)))
+	hp_mult *= pow(1.09, float(clampi(wv - 19, 0, 10)))    # 20~30 波
+	hp_mult *= pow(1.06, float(maxi(wv - 29, 0)))          # 31 波起再放缓
 	var spd_mult := minf(1.0 + 0.045 * float(maxi(wave_no - 1, 0)), 1.75)
 	var size_mult := minf(1.0 + 0.020 * float(maxi(wave_no - 1, 0)), 1.40)
 	hp = int(round(float(hp) * hp_mult))

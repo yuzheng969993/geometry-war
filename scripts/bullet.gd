@@ -17,6 +17,7 @@ var last_hit := Vector2.ZERO
 var last_enemy: Node = null
 var has_hit := false
 var tint := Color(0.9, 1.8, 2.2)
+var no_crit := false
 
 
 func _ready() -> void:

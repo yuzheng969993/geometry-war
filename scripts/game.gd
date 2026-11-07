@@ -60,7 +60,7 @@ const UPGRADES := [
 升级：目标数 / 伤害", "max": 4,
 			"color": Color(0.6, 1.8, 2.8), "kind": "skill"},
 	{"id": "skill_drone", "title": "ORBIT SENTRY", "desc": "环绕无人机自动开火，每级 +1 台
-满级：三连发", "max": 3,
+满级：双连发", "max": 3,
 			"color": Color(0.5, 2.4, 1.6), "kind": "skill"},
 	{"id": "skill_missile", "title": "HOMING SWARM", "desc": "每 3.5 秒发射追踪导弹
 升级：数量 / 伤害", "max": 4,
@@ -102,12 +102,14 @@ var peak_enemies := 0
 var peak_mult := 1.0
 var up_levels := {}
 var draft_count_next := 3
+var drops_wave := 0
 var elite_wave := false
 var skill_cd := {}
 var drones: Array = []
 var skill_hud_t := 0.0
 var music_t := 0.0
 var crack_cd := 0.0
+var rerolls := 3
 var aura_tick := 0.0
 var aura_flash := 0.0
 var plasma_ring: Line2D
@@ -481,6 +483,7 @@ func _setup_hud() -> void:
 func _setup_upgrade_ui() -> void:
 	upgrade_ui = UpgradeUI.new()
 	upgrade_ui.chosen.connect(_on_upgrade_chosen)
+	upgrade_ui.reroll_requested.connect(_on_reroll_requested)
 	add_child(upgrade_ui)
 
 
@@ -644,6 +647,7 @@ func start_wave() -> void:
 	wave += 1
 	state = "wave"
 	wave_hits = 0
+	drops_wave = 0
 	laser_cd = 3.5
 	if wave % 5 == 0:
 		spawn_left = 0
@@ -743,7 +747,7 @@ func _edge_point() -> Vector2:
 
 
 func spawn_bullet(pos: Vector2, dir: Vector2, dmg_override := -1,
-		pierce_override := -1) -> void:
+		pierce_override := -1, no_crit := false) -> void:
 	var b: Bullet = BulletScript.new()
 	b.position = pos
 	var bh := fposmod(0.50 + 0.035 * multiplier, 1.0)
@@ -754,6 +758,7 @@ func spawn_bullet(pos: Vector2, dir: Vector2, dmg_override := -1,
 	b.pierce = player.pierce if pierce_override < 0 else pierce_override
 	b.z_index = 1
 	b.game = self
+	b.no_crit = no_crit
 	add_child(b)
 	bullets.append(b)
 
@@ -851,7 +856,7 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 	b.last_hit = b.position
 	b.has_hit = true
 	var hit_dmg: int = b.damage
-	var is_crit := player != null and randf() < player.crit_chance
+	var is_crit: bool = player != null and not b.no_crit and randf() < player.crit_chance
 	if is_crit:
 		hit_dmg *= 2
 	e.damage(hit_dmg, b.velocity.normalized())
@@ -881,7 +886,7 @@ func _spawn_boss(n: int) -> void:
 	# 审计：原公式只算主炮，满配时玩家总 DPS 是主炮的 3 倍以上，BOSS 恒定 1 秒死
 	var total := _total_dps_est()
 	# 满配主炮单体约 330 DPS、技能约 +200% → 总约 1000 DPS；目标时长约 12~18 秒
-	var target_hp := maxi(300, int(total * 0.35 * (6.0 + 0.6 * float(n - 1))))
+	var target_hp := maxi(300, int(total * 0.45 * (6.0 + 0.7 * float(n - 1))))
 	boss_node.max_hp = target_hp
 	boss_node.hp = target_hp
 	boss_node.points = int(target_hp * 2)
@@ -1115,6 +1120,7 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 		toast("BOSS DOWN   +%d" % gain, color)
 		# BOSS 战额外给一张卡：从 3 选 1 变成 4 选 1
 		draft_count_next = 4
+		rerolls += 1
 		if _has_arg("--draftlog"):
 			print("DRAFT boss -> 4 cards")
 	elif is_elite or randf() < (0.5 if big else 0.12) * (1.0 + (player.luck if player != null else 0.0)):
@@ -1639,7 +1645,7 @@ func _sync_drones() -> void:
 		var idx := drones.size()
 		var d: Node2D = DroneScript.new()
 		d.setup(self, player, TAU * float(idx) / float(want),
-				62.0 + 14.0 * float(idx), dmg, interval, 3 if want >= 3 else 1)
+				62.0 + 14.0 * float(idx), dmg, interval, 2 if want >= 3 else 1)
 		add_child(d)
 		drones.append(d)
 
@@ -1697,6 +1703,13 @@ func _update_hud() -> void:
 # ---------------------------------------------------------------- 奖励 / 肉鸽强化
 
 func spawn_pickup(pos: Vector2, forced := "") -> void:
+	# 设计案：每波掉落上限 8 个，溢出直接转分数（同时减少同屏拾取节点）
+	if forced == "" and drops_wave >= 8:
+		score += 150
+		mark_hud()
+		return
+	if forced == "":
+		drops_wave += 1
 	var kind := forced
 	if kind == "":
 		var r := randf()
@@ -1869,6 +1882,14 @@ func _roll_upgrades(count: int) -> Array:
 	return out
 
 
+func _on_reroll_requested() -> void:
+	if rerolls <= 0 or not get_tree().paused:
+		return
+	rerolls -= 1
+	var cards := _roll_upgrades(draft_count_next)
+	upgrade_ui.show_cards(cards, "WAVE CLEARED — CHOOSE AN UPGRADE", rerolls)
+
+
 func _show_upgrade_draft() -> void:
 	var cards := _roll_upgrades(draft_count_next)
 	draft_count_next = 3
@@ -1890,7 +1911,7 @@ func _show_upgrade_draft() -> void:
 	# 卡面自带深色遮罩，但 0.82 挡不住 HUD，直接隐藏更干净
 	if hud != null:
 		hud.visible = false
-	upgrade_ui.show_cards(cards)
+	upgrade_ui.show_cards(cards, "WAVE CLEARED — CHOOSE AN UPGRADE", rerolls)
 	get_tree().paused = true
 	if _has_arg("--autopick"):
 		# 测试用：暂停状态下模拟按 1，验证 ALWAYS 输入链路
@@ -2325,7 +2346,7 @@ func _draft_test() -> void:
 	await get_tree().create_timer(1.0).timeout
 	for u in UPGRADES:
 		up_levels[str(u["id"])] = int(u["max"]) - 1
-	upgrade_ui.show_cards(_roll_upgrades(count))
+	upgrade_ui.show_cards(_roll_upgrades(count), "WAVE CLEARED — CHOOSE AN UPGRADE", rerolls)
 	get_tree().paused = true
 
 

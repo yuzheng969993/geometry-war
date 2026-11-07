@@ -67,7 +67,8 @@ func _process(delta: float) -> void:
 		var d: Vector2 = (e.position - global_position).normalized()
 		for k in burst:
 			var off := (float(k) - float(burst - 1) * 0.5) * 0.11
+			# 第 5 个参数 no_crit=true：无人机子弹不继承玩家暴击
 			game.spawn_bullet(global_position + d.rotated(off) * 10.0,
-					d.rotated(off), dmg, 0)
+					d.rotated(off), dmg, 0, true)
 	else:
 		fire_t = 0.2
