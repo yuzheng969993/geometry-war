@@ -2153,7 +2153,7 @@ func _show_protocol_draft() -> void:
 	else:
 		if hud != null:
 			hud.visible = false
-		upgrade_ui.show_cards(cards, "WAVE %d — CHOOSE A PROTOCOL" % wave)
+		upgrade_ui.show_cards(cards, "WAVE %d — CHOOSE A PROTOCOL" % wave, 0, 10.0)
 		get_tree().paused = true
 		picked = str(await upgrade_ui.chosen)
 		get_tree().paused = false

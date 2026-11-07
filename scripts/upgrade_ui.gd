@@ -28,6 +28,8 @@ var title: Label
 var hint: Label
 var _mouse_pos := Vector2(-9999, -9999)
 var _mouse_seen := false
+var auto_after := 0.0
+var auto_left := 0.0
 
 
 func _ready() -> void:
@@ -67,9 +69,11 @@ func _build() -> void:
 
 
 func show_cards(list: Array, title_text := "WAVE CLEARED — CHOOSE AN UPGRADE",
-		rerolls := 0) -> void:
+		rerolls := 0, auto_seconds := 0.0) -> void:
 	title.text = title_text
 	reroll_left = rerolls
+	auto_after = auto_seconds
+	auto_left = auto_seconds
 	cards = list
 	for b in buttons:
 		if is_instance_valid(b):
@@ -342,6 +346,15 @@ func _apply_hover(b: Button, on: bool) -> void:
 func _process(_delta: float) -> void:
 	if not visible:
 		return
+	# 协议卡有倒计时：超时自动选第一张（避免玩家离开时卡死）
+	if auto_after > 0.0 and not buttons.is_empty():
+		auto_left -= _delta
+		if auto_left <= 0.0:
+			auto_after = 0.0
+			_choose(str(cards[0]["id"]))
+			return
+		if hint != null:
+			hint.text = "%s      ·      AUTO  %ds" % [hint.text.split("      ·      AUTO")[0], ceili(auto_left)]
 	# 悬停态由鼠标位置对齐：上浮后卡片底边离开鼠标时，用未上浮矩形做迟滞，
 	# 只有鼠标真正移出两张矩形才收起。只在状态变化时改样式，不是每帧重建。
 	var mp := _mouse_pos if _mouse_seen else get_viewport().get_mouse_position()
