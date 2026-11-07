@@ -229,6 +229,9 @@ func _ready() -> void:
 		add_child(t)
 		if hud != null:
 			hud.visible = false
+		# 标题页不显示飞船，避免它挡在 BEST 行后面
+		if player != null:
+			player.visible = false
 	else:
 		start_wave()
 
@@ -2074,6 +2077,8 @@ func push_enemies(center: Vector2, radius: float, force: float) -> void:
 func _on_title_started() -> void:
 	if hud != null:
 		hud.visible = true
+	if player != null:
+		player.visible = true
 	start_wave()
 
 
