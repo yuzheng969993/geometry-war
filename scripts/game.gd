@@ -114,6 +114,7 @@ var crack_cd := 0.0
 var rerolls := 3
 var last_stand_used := false
 var last_stand_t := 0.0
+var slow_mul := 1.0
 var aura_tick := 0.0
 var aura_flash := 0.0
 var plasma_ring: Line2D
@@ -909,6 +910,8 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 	var is_crit: bool = player != null and not b.no_crit and randf() < player.crit_chance
 	if is_crit:
 		hit_dmg *= 2
+	if last_stand_t > 0.0:
+		hit_dmg *= 2
 	e.damage(hit_dmg, b.velocity.normalized())
 	Fx.burst(self, b.position, Color(0.9, 2.2, 2.6), 12, 260.0, 4.2,
 			b.velocity.normalized(), 70.0, true)
@@ -1288,11 +1291,11 @@ func player_hit() -> void:
 
 
 func _start_last_stand() -> void:
-	# 最后一搏：每局一次。5 秒无敌 + 双倍射速，撑过去给 1 条命。
+	# 最后一搏（设计稿 CONTENT_V2）：每局一次。生命停在 0，5 秒无敌 +
+	# 双倍伤害 + 敌人与敌弹半速；撑过去才补 1 条命，否则直接结束。
 	last_stand_used = true
-	lives = 1
 	player.invuln = 5.0
-	player.fire_interval_scale *= 0.5
+	slow_mul = 0.5
 	last_stand_t = 5.0
 	announce("LAST  STAND
 5 SECONDS", Color(2.6, 1.6, 0.6), 1.2)
@@ -1312,9 +1315,13 @@ func _tick_last_stand(delta: float) -> void:
 		return
 	last_stand_t -= delta
 	if last_stand_t <= 0.0:
-		if player != null:
-			player.fire_interval_scale /= 0.5
-		toast("LAST STAND OVER", Color(1.6, 2.0, 2.4))
+		slow_mul = 1.0
+		if player != null and player.alive:
+			lives = 1
+			_update_hud()
+			toast("LAST STAND SURVIVED", Color(1.6, 2.4, 1.8))
+		else:
+			_game_over()
 
 
 func _game_over() -> void:

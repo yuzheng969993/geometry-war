@@ -36,7 +36,7 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	position += velocity * delta
+	position += velocity * delta * (game.slow_mul if game != null else 1.0)
 	life -= delta
 	if life <= 0.0 or not ARENA.grow(40.0).has_point(position):
 		queue_free()

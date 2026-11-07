@@ -246,9 +246,6 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 
 
 func _ready() -> void:
-	# TEMP DEBUG: 词缀验证用，验证后删除
-	if elite and "--affixlog" in OS.get_cmdline_user_args():
-		print("AFFIX %s kind=%s pos=(%.0f,%.0f)" % [affix, kind, position.x, position.y])
 	add_to_group("enemy")
 	art_off = Fx.flag("--noenemyart")
 	no_aa = Fx.flag("--noaa")
@@ -657,7 +654,7 @@ func _physics_process(delta: float) -> void:
 	if velocity.length() > cap:
 		velocity = velocity.normalized() * cap
 
-	position += velocity * delta
+	position += velocity * delta * (game.slow_mul if game != null else 1.0)
 	rotation += spin * delta
 	if shield_line != null:
 		# 补偿本体自转：护盾在世界空间的朝向 = shield_angle
