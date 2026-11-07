@@ -241,11 +241,11 @@ func _setup_env() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CANVAS
 	env.glow_enabled = true
-	env.glow_intensity = 0.60
-	env.glow_strength = 0.90
-	env.glow_bloom = 0.12
+	env.glow_intensity = 0.38
+	env.glow_strength = 0.72
+	env.glow_bloom = 0.03
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.glow_hdr_threshold = 0.8
+	env.glow_hdr_threshold = 1.15
 	we.environment = env
 	env_ref = env
 	add_child(we)
@@ -288,7 +288,7 @@ func _setup_dust() -> void:
 	dust.initial_velocity_max = 12.0
 	dust.scale_amount_min = 0.02
 	dust.scale_amount_max = 0.06
-	dust.color = Color(0.35, 1.0, 1.4, 0.55)
+	dust.color = Color(0.30, 0.85, 1.20, 0.34)
 	var ramp := Gradient.new()
 	ramp.colors = PackedColorArray([
 		Color(1, 1, 1, 0.0), Color(1, 1, 1, 1), Color(1, 1, 1, 0.0),
@@ -320,7 +320,7 @@ func _setup_sparks() -> void:
 	sparks.scale_amount_max = 0.14
 	sparks.angular_velocity_min = -180.0
 	sparks.angular_velocity_max = 180.0
-	sparks.color = Color(1.60, 1.85, 2.10, 0.60)
+	sparks.color = Color(1.05, 1.25, 1.45, 0.34)
 	var ramp := Gradient.new()
 	ramp.colors = PackedColorArray([
 		Color(1, 1, 1, 0.0), Color(1, 1, 1, 1), Color(1, 1, 1, 0.0),
@@ -346,7 +346,7 @@ func _setup_sparks() -> void:
 	embers.initial_velocity_max = 16.0
 	embers.scale_amount_min = 0.03
 	embers.scale_amount_max = 0.09
-	embers.color = Color(2.0, 0.6, 1.4, 0.45)
+	embers.color = Color(1.5, 0.45, 1.05, 0.28)
 	var eramp := Gradient.new()
 	eramp.colors = PackedColorArray([
 		Color(1, 1, 1, 0.0), Color(1, 1, 1, 1), Color(1, 1, 1, 0.0),
@@ -372,7 +372,7 @@ func _setup_sparks() -> void:
 	gold.initial_velocity_max = 14.0
 	gold.scale_amount_min = 0.03
 	gold.scale_amount_max = 0.08
-	gold.color = Color(2.2, 1.2, 0.4, 0.45)
+	gold.color = Color(1.6, 0.9, 0.3, 0.26)
 	gold.texture = Fx.dot_texture()
 	add_child(gold)
 
@@ -511,8 +511,8 @@ func _process(delta: float) -> void:
 	arena_node.set_heat(1.0 if boss_active else 0.0)
 	if env_ref != null:
 		var heat_mult := clampf((multiplier - 1.0) / 8.9, 0.0, 1.0)
-		env_ref.glow_intensity = 0.60 + 0.22 * heat_mult
-		env_ref.glow_strength = 0.90 + 0.10 * heat_mult
+		env_ref.glow_intensity = 0.38 + 0.14 * heat_mult
+		env_ref.glow_strength = 0.72 + 0.08 * heat_mult
 	if dust_node != null:
 		dust_node.speed_scale = 1.0 + 0.25 * clampf(multiplier - 1.0, 0.0, 8.9)
 	if player != null:
@@ -1057,7 +1057,7 @@ func _check_wave_clear() -> void:
 	_clear_sequence()
 	Fx.shockwave(self, ARENA.get_center(), 0.060, 1.10, 0.70)
 	arena_node.add_ripple(ARENA.get_center(), 2.4)
-	flash(0.06, 0.35)
+	flash(0.04, 0.30)
 	punch(0.04)
 	hit_stop(0.14, 0.25)
 	Sfx.play("wave")
@@ -1075,8 +1075,8 @@ func _clear_sequence() -> void:
 	await get_tree().create_timer(0.10, true, false, true).timeout
 	Fx.ring(self, c, Color(1.2, 2.4, 2.0), 430.0, 0.62, 12, 1.6)
 	await get_tree().create_timer(0.10, true, false, true).timeout
-	Fx.ring(self, c, Color(1.4, 2.6, 1.8), 620.0, 0.80, 24, 1.0)
-	Fx.starburst(self, c, Color(1.0, 2.4, 2.4), 24, 620.0, 0.75)
+	Fx.ring(self, c, Color(1.4, 2.6, 1.8), 560.0, 0.80, 18, 1.0)
+	Fx.starburst(self, c, Color(0.8, 1.9, 1.9), 16, 420.0, 0.7)
 
 
 func player_hit() -> void:
@@ -1436,8 +1436,8 @@ func _sync_aura(delta: float) -> void:
 	if plasma_ring == null:
 		plasma_ring = Line2D.new()
 		plasma_ring.closed = true
-		plasma_ring.width = 2.0
-		plasma_ring.default_color = Color(1.8, 0.6, 2.6, 0.55)
+		plasma_ring.width = 1.4
+		plasma_ring.default_color = Color(1.8, 0.6, 2.6, 0.28)
 		plasma_ring.antialiased = true
 		plasma_ring.z_index = 1
 		add_child(plasma_ring)

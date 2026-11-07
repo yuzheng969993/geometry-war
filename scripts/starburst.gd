@@ -42,6 +42,6 @@ func _draw() -> void:
 		var dir := Vector2(cos(a), sin(a))
 		var l := max_len * lens[i] * k
 		var inner := l * 0.42
-		draw_line(dir * inner, dir * l, Color(color.r, color.g, color.b, fade * 0.85), 2.2, false)
+		draw_line(dir * inner, dir * l, Color(color.r, color.g, color.b, fade * 0.55), 1.8, false)
 		if rays <= 16:
 			draw_circle(dir * l, 2.2 * fade + 0.4, Color(color.r, color.g, color.b, fade))

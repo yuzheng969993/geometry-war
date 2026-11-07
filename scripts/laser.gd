@@ -48,9 +48,9 @@ func _draw() -> void:
 		draw_circle(a, 4.0 + 2.0 * pulse, Color(color.r, color.g, color.b, 0.9))
 		draw_circle(b, 4.0 + 2.0 * pulse, Color(color.r, color.g, color.b, 0.9))
 	elif t < WARN + ACTIVE:
-		var w := 7.0 * (0.75 + 0.25 * sin(t * 60.0))
-		draw_line(a, b, Color(color.r, color.g, color.b, 0.95), w, true)
-		draw_line(a, b, Color(1.0, 1.0, 1.0, 0.85), maxf(w * 0.28, 1.0), true)
+		var w := 5.5 * (0.75 + 0.25 * sin(t * 60.0))
+		draw_line(a, b, Color(color.r, color.g, color.b, 0.72), w, true)
+		draw_line(a, b, Color(1.0, 1.0, 1.0, 0.55), maxf(w * 0.26, 1.0), true)
 	else:
 		var k := clampf((t - WARN - ACTIVE) / FADE, 0.0, 1.0)
 		var w := 7.0 * (1.0 - k)

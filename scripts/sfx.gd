@@ -38,6 +38,8 @@ func _ready() -> void:
 
 
 func _ready_music() -> void:
+	if "--nomusic" in OS.get_cmdline_user_args():
+		return
 	_music = AudioStreamPlayer.new()
 	_music.stream = _build_music()
 	_music.volume_db = -22.0

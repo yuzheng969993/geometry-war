@@ -149,8 +149,8 @@ func _build() -> void:
 		sp.append(Vector2(cos(a), sin(a)) * 28.0)
 	shield_ring.points = sp
 	shield_ring.closed = true
-	shield_ring.width = 2.0
-	shield_ring.default_color = Color(0.5, 1.6, 2.8, 0.9)
+	shield_ring.width = 1.3
+	shield_ring.default_color = Color(0.5, 1.6, 2.8, 0.35)
 	shield_ring.visible = false
 	visuals.add_child(shield_ring)
 
@@ -161,8 +161,8 @@ func _build() -> void:
 		ap.append(Vector2(cos(aa), sin(aa)) * 32.0)
 	aura.points = ap
 	aura.closed = true
-	aura.width = 1.6
-	aura.default_color = Color(2.4, 1.0, 0.5, 0.9)
+	aura.width = 1.2
+	aura.default_color = Color(2.2, 0.9, 0.4, 0.28)
 	aura.visible = false
 	visuals.add_child(aura)
 
@@ -306,7 +306,7 @@ func _process(delta: float) -> void:
 		visuals.modulate.a = 1.0
 
 	if shields > 0 and shield_ring != null:
-		shield_ring.modulate.a = 0.6 + 0.4 * sin(blink_t * 6.0)
+		shield_ring.modulate.a = 0.55 + 0.25 * sin(blink_t * 6.0)
 	if aura != null and aura.visible:
 		aura.rotation += delta * 1.4
 
@@ -314,10 +314,11 @@ func _process(delta: float) -> void:
 func set_aura(level: float) -> void:
 	if aura == null:
 		return
-	var k := clampf((level - 2.0) / 7.9, 0.0, 1.0)
+	# 倍率光环只在很高倍率时淡淡出现，避免战机身上一直套着多边形
+	var k := clampf((level - 6.0) / 3.9, 0.0, 1.0)
 	aura.visible = k > 0.01
-	aura.modulate.a = 0.15 + 0.35 * k
-	aura.scale = Vector2.ONE * (1.0 + 0.30 * k)
+	aura.modulate.a = 0.10 + 0.18 * k
+	aura.scale = Vector2.ONE * (1.0 + 0.18 * k)
 
 
 func _spawn_ghost() -> void:

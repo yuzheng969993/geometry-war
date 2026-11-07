@@ -37,15 +37,15 @@ func _draw() -> void:
 	if t < WARN:
 		var k := t / WARN
 		var a := 0.15 + 0.55 * k
-		draw_line(Vector2(x, -20.0), Vector2(x, 740.0), Color(1.7, 0.55, 2.3, a), 2.0, true)
+		draw_line(Vector2(x, -20.0), Vector2(x, 740.0), Color(1.5, 0.45, 2.0, a * 0.75), 2.0, true)
 		var r := 46.0 - 10.0 * k
 		draw_arc(Vector2(x, 360.0), r, 0.0, TAU, 24, Color(1.9, 0.7, 2.4, 0.75), 2.0, true)
 	elif t < WARN + BEAM:
 		var k := (t - WARN) / BEAM
-		var w := 78.0 * (1.0 - 0.12 * k)
-		draw_rect(Rect2(x - w * 0.5, -20.0, w, 760.0), Color(1.5, 0.45, 2.2, 0.55), true)
-		draw_rect(Rect2(x - w * 0.16, -20.0, w * 0.32, 760.0), Color(1.0, 0.95, 1.0, 0.95), true)
+		var w := 56.0 * (1.0 - 0.15 * k)
+		draw_rect(Rect2(x - w * 0.5, -20.0, w, 760.0), Color(1.35, 0.40, 2.0, 0.34), true)
+		draw_rect(Rect2(x - w * 0.15, -20.0, w * 0.30, 760.0), Color(1.0, 0.92, 1.0, 0.72), true)
 	else:
 		var k := clampf((t - WARN - BEAM) / FADE, 0.0, 1.0)
-		var w := 78.0 * (1.0 - k)
-		draw_rect(Rect2(x - w * 0.5, -20.0, w, 760.0), Color(1.5, 0.45, 2.2, 0.55 * (1.0 - k)), true)
+		var w := 56.0 * (1.0 - k)
+		draw_rect(Rect2(x - w * 0.5, -20.0, w, 760.0), Color(1.35, 0.40, 2.0, 0.34 * (1.0 - k)), true)
