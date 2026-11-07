@@ -1392,6 +1392,16 @@ func mine_boom(pos: Vector2, dmg: int) -> void:
 	_damage_radius(pos, 104.0, dmg, true)
 	add_trauma(0.10)
 	Sfx.play("explode")
+	# 联动：拥有连锁闪电时，地雷变成"电磁雷"，爆炸后额外放电
+	if _skill_lvl("skill_tesla") > 0:
+		if _has_arg("--combolog"):
+			print("COMBO tesla-mine")
+		var arcs := _nearest_enemies(pos, 260.0, 3)
+		for node in arcs:
+			if node.position.distance_to(pos) < 24.0:
+				continue
+			Fx.lightning(self, pos, node.position, Color(1.6, 2.2, 0.8), true)
+			node.damage(maxi(dmg / 2, 1), (node.position - pos).normalized())
 
 
 func well_pull(center: Vector2, radius: float, force: float) -> void:
@@ -1517,6 +1527,9 @@ func _sync_drones() -> void:
 		return
 	var dmg := int(round((4.0 + 3.0 * float(want - 1)) * _wave_scale()))
 	var interval := 0.75 - 0.08 * float(want - 1)
+	# 联动：拥有等离子光环时，无人机"过载"，射速 +40%
+	if _skill_lvl("skill_aura") > 0:
+		interval *= 0.72
 	while drones.size() < want:
 		var idx := drones.size()
 		var d: Node2D = DroneScript.new()
