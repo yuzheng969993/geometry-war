@@ -94,6 +94,7 @@ var combo_t := 0.0
 var peak_enemies := 0
 var up_levels := {}
 var draft_count_next := 3
+var elite_wave := false
 var skill_cd := {}
 var drones: Array = []
 var skill_hud_t := 0.0
@@ -635,12 +636,29 @@ func start_wave() -> void:
 		if state == "wave":
 			_spawn_boss(wave / 5)
 		return
+	# 特殊波次：每 7 波精英波、每 11 波宝箱波（不覆盖 BOSS 波）
+	elite_wave = (wave % 7 == 0 and wave % 5 != 0)
+	var treasure := wave % 11 == 0
 	spawn_left = mini(12 + wave * 3, 56)
+	if elite_wave:
+		spawn_left = int(float(spawn_left) * 0.8)
 	wave_burst = true
 	spawn_delay = 1.1
 	wave_label.text = "WAVE  %d" % wave
-	announce("WAVE %d" % wave, Color(0.55, 2.2, 2.6), 0.45)
-	Sfx.play("wave")
+	if elite_wave:
+		announce("ELITE WAVE
+ELITE SURGE", Color(2.6, 1.4, 0.5), 0.9)
+		Fx.ring(self, ARENA.get_center(), Color(2.6, 1.4, 0.5), 520.0, 0.7, 8, 1.4)
+		Sfx.play("shield")
+	elif treasure:
+		announce("TREASURE WAVE
+PICKUPS", Color(2.2, 2.2, 0.5), 0.9)
+		for i in 3:
+			spawn_pickup(Vector2(randf_range(180.0, 1100.0), randf_range(160.0, 560.0)))
+		Sfx.play("pickup")
+	else:
+		announce("WAVE %d" % wave, Color(0.55, 2.2, 2.6), 0.45)
+		Sfx.play("wave")
 
 
 func _spawn_enemy() -> void:
@@ -670,8 +688,8 @@ func _spawn_enemy() -> void:
 		pool.append("layer")
 		pool.append("gunner")
 	var kind: String = pool[randi() % pool.size()]
-	var elite := false
-	if wave >= 3:
+	var elite := elite_wave and randf() < 0.65
+	if not elite and wave >= 3:
 		elite = randf() < clampf(0.05 + 0.025 * float(wave - 3), 0.0, 0.28)
 	var e: Enemy = EnemyScript.new()
 	e.setup(kind, player, self, wave, elite)
