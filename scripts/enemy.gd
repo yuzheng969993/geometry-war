@@ -246,6 +246,9 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 
 
 func _ready() -> void:
+	# TEMP DEBUG: 词缀验证用，验证后删除
+	if elite and "--affixlog" in OS.get_cmdline_user_args():
+		print("AFFIX %s kind=%s pos=(%.0f,%.0f)" % [affix, kind, position.x, position.y])
 	add_to_group("enemy")
 	art_off = Fx.flag("--noenemyart")
 	no_aa = Fx.flag("--noaa")

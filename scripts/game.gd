@@ -112,6 +112,8 @@ var music_t := 0.0
 var pause_menu: CanvasLayer
 var crack_cd := 0.0
 var rerolls := 3
+var last_stand_used := false
+var last_stand_t := 0.0
 var aura_tick := 0.0
 var aura_flash := 0.0
 var plasma_ring: Line2D
@@ -214,6 +216,8 @@ func _ready() -> void:
 	var sw := _arg_value("--startwave=")
 	if sw != "":
 		wave = maxi(int(sw) - 1, 0)
+	if _has_arg("--laststandtest"):
+		_last_stand_test()
 	if _has_arg("--pausetest"):
 		_pause_test()
 	if _has_arg("--evotest"):
@@ -584,6 +588,7 @@ func _process(delta: float) -> void:
 		dust_node.speed_scale = 1.0 + 0.25 * clampf(multiplier - 1.0, 0.0, 8.9)
 	if player != null:
 		player.set_aura(multiplier)
+	_tick_last_stand(delta)
 	music_t -= delta
 	if music_t <= 0.0:
 		music_t = 0.2
@@ -1272,12 +1277,44 @@ func player_hit() -> void:
 	add_trauma(0.9)
 	hit_stop(0.12, 0.05)
 	Sfx.play("death")
-	if lives <= 0:
+	if lives <= 0 and not last_stand_used:
+		_start_last_stand()
+	elif lives <= 0:
 		_game_over()
 	else:
 		player.respawn()
 		Fx.ring(self, ARENA.get_center(), Color(0.6, 2.2, 2.6), 90.0, 0.5)
 		Fx.burst(self, ARENA.get_center(), Color(0.5, 2.0, 2.4), 20, 200.0, 4.0)
+
+
+func _start_last_stand() -> void:
+	# 最后一搏：每局一次。5 秒无敌 + 双倍射速，撑过去给 1 条命。
+	last_stand_used = true
+	lives = 1
+	player.invuln = 5.0
+	player.fire_interval_scale *= 0.5
+	last_stand_t = 5.0
+	announce("LAST  STAND
+5 SECONDS", Color(2.6, 1.6, 0.6), 1.2)
+	Fx.ring(self, player.position, Color(2.6, 1.8, 0.6), 360.0, 1.0, 12, 1.4)
+	Fx.ring(self, player.position, Color(2.6, 1.2, 0.4), 520.0, 1.2, 24, 0.8)
+	Fx.starburst(self, player.position, Color(2.6, 1.9, 0.7), 20, 420.0, 0.8)
+	Fx.shockwave(self, player.position, 0.075, 1.20, 0.9)
+	flash(0.30, 0.6)
+	add_trauma(0.9)
+	hit_stop(0.16, 0.08)
+	Sfx.play("shield")
+	_update_hud()
+
+
+func _tick_last_stand(delta: float) -> void:
+	if last_stand_t <= 0.0:
+		return
+	last_stand_t -= delta
+	if last_stand_t <= 0.0:
+		if player != null:
+			player.fire_interval_scale /= 0.5
+		toast("LAST STAND OVER", Color(1.6, 2.0, 2.4))
 
 
 func _game_over() -> void:
@@ -2385,6 +2422,11 @@ func _apply_ablation(list: String) -> void:
 			"bullets":
 				if player != null:
 					player.auto_fire = false
+
+
+func _last_stand_test() -> void:
+	await get_tree().create_timer(1.2).timeout
+	_start_last_stand()
 
 
 func _pause_test() -> void:
