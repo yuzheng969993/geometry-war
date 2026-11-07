@@ -99,6 +99,7 @@ var kills := 0
 var combo := 0
 var combo_t := 0.0
 var peak_enemies := 0
+var peak_mult := 1.0
 var up_levels := {}
 var draft_count_next := 3
 var elite_wave := false
@@ -106,6 +107,7 @@ var skill_cd := {}
 var drones: Array = []
 var skill_hud_t := 0.0
 var music_t := 0.0
+var crack_cd := 0.0
 var aura_tick := 0.0
 var aura_flash := 0.0
 var plasma_ring: Line2D
@@ -536,6 +538,7 @@ func _process(delta: float) -> void:
 		music_t = 0.2
 		Sfx.set_music_intensity(clampf((multiplier - 1.0) / 8.9, 0.0, 1.0))
 	ripple_cd = maxf(ripple_cd - delta, 0.0)
+	crack_cd = maxf(crack_cd - delta, 0.0)
 	popup_cd = maxf(popup_cd - delta, 0.0)
 	peak_enemies = maxi(peak_enemies, enemies.size())
 
@@ -685,6 +688,10 @@ func _spawn_enemy() -> void:
 		pool.append("splitter")
 	if wave >= 7:
 		pool.append("orbiter")
+	if wave >= 6:
+		pool.append("bomber")
+	if wave >= 8:
+		pool.append("shielder")
 	if wave >= 12:
 		pool.append("layer")
 	if wave >= 16:
@@ -700,6 +707,8 @@ func _spawn_enemy() -> void:
 		pool.append("weaver")
 		pool.append("layer")
 		pool.append("gunner")
+		pool.append("bomber")
+		pool.append("shielder")
 	var kind: String = pool[randi() % pool.size()]
 	var elite := elite_wave and randf() < 0.5
 	if not elite and wave >= 3:
@@ -847,6 +856,9 @@ func _bullet_hit_enemy(b: Node, e: Node) -> void:
 			b.velocity.normalized(), 70.0, true)
 	if is_crit:
 		Fx.starburst(self, b.position, Color(2.6, 2.0, 0.6), 6, 70.0, 0.22)
+		if crack_cd <= 0.0:
+			crack_cd = 0.09
+			Fx.crack(self, b.position, Color(2.4, 1.9, 0.8), 0.85)
 	if Fx.budget("fx_ring") < 12:
 		Fx.ring(self, b.position, Color(0.9, 2.2, 2.6), 26.0, 0.20, 4, 6.0)
 	# 命中不再抖屏：每秒几十次累积会让画面持续颤动（花眼的主因）
@@ -980,6 +992,8 @@ func spawn_minions_near(pos: Vector2, count: int) -> void:
 	if count >= 5:
 		pool.append("splitter")
 		pool.append("orbiter")
+		pool.append("bomber")
+		pool.append("shielder")
 	for i in count:
 		var kind: String = pool[randi() % pool.size()]
 		var is_elite := count >= 5 and randf() < 0.22
@@ -1058,6 +1072,8 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 		Fx.burst(self, pos, color, 20 if combo < 20 else 14, 500.0, 5.6)
 		Fx.shards(self, pos, color, 12, 1.2)
 		Fx.ring(self, pos, Color(2.2, 1.6, 2.0), 150.0, 0.7, 8, 1.8)
+		if e != null and (is_elite or is_boss):
+			Fx.shatter(self, pos, e._shape_points(), Color(color.r, color.g, color.b))
 		# 尖刺只给精英/BOSS，普通五边形击杀已经有碎片+六边波，避免叠太多
 		if is_elite or is_boss:
 			Fx.starburst(self, pos, Color(2.2, 1.6, 2.0), 14, 190.0, 0.45)
@@ -1200,7 +1216,17 @@ func _game_over() -> void:
 	player.die()
 	flash(0.28, 0.7)
 	punch(0.08)
-	announce("GAME OVER\nPRESS  [R]  TO RESTART", Color(2.6, 0.5, 0.6), 9999.0)
+	var prev_best_wave := _load_best_wave()
+	var prev_best_score := _load_best()
+	var lines := ["GAME OVER",
+			"WAVE %d   ·   %d KILLS   ·   x%.1f PEAK" % [wave, kills, peak_mult],
+			"SCORE %06d" % score]
+	if wave > prev_best_wave:
+		lines.append("NEW  BEST WAVE")
+	elif score > prev_best_score:
+		lines.append("NEW  BEST SCORE")
+	lines.append("PRESS  [R]  TO RESTART")
+	announce("\n".join(lines), Color(2.6, 0.5, 0.6), 9999.0)
 	Sfx.play("gameover")
 	_save_progress()
 
