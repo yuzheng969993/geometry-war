@@ -39,7 +39,7 @@ var wake_t := 0.0
 var phase := 0.0
 static var lod_cut := 64
 static var lod_redraw := 40
-var move_pattern := 0        # 0 直冲 1 游走 2 绕圈 3 分裂 4 绕行 5 炮台
+var move_pattern := 0        # 0 直冲 1 游走 2 绕圈 3 分裂 4 绕行 5 炮台 6 织网
 var keep_dist := 0.0          # >0 时保持距离
 var layer_cd := 2.0
 var layer_interval := 3.6
@@ -105,6 +105,13 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 			points = 22
 			color = Color(2.5, 1.5, 0.45)
 			spin = 1.1
+		"weaver":
+			hp = 7
+			speed = 120.0
+			radius = 16.0
+			points = 28
+			color = Color(1.3, 2.4, 2.4)
+			spin = 1.3
 
 	match kind:
 		"square":
@@ -123,6 +130,9 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 		"layer":
 			move_pattern = 4
 			keep_dist = 200.0
+		"weaver":
+			move_pattern = 6
+			keep_dist = 0.0
 
 	# —— 随波次成长（指数） ——
 	# 30 波之后把指数从 1.15 放缓到 1.10：满配玩家的 DPS 在 20~25 波见顶，
@@ -380,6 +390,13 @@ func _physics_process(delta: float) -> void:
 		3:
 			var ssway := dir.orthogonal() * sin(t * 1.2 + phase) * speed * 0.35
 			velocity = velocity.move_toward(dir * speed + ssway, 380.0 * delta)
+		6:
+			var sway := dir.orthogonal() * sin(t * 1.3 + phase) * speed * 0.40
+			velocity = velocity.move_toward(dir * speed + sway, 420.0 * delta)
+			shot_cd -= delta
+			if shot_cd <= 0.0 and dist < 560.0:
+				shot_cd = maxf(1.6, 3.2 - 0.08 * float(wave_level))
+				game.spawn_enemy_bullet(position, dir, 280.0)
 		4:
 			var want := 190.0 + sin(t * 1.1 + phase) * 70.0
 			var oerr := dist - want
@@ -473,4 +490,6 @@ func _die() -> void:
 	killed.emit(self, position, points, color)
 	# 所有敌人死亡都留下自己轮廓的碎片；精英/大型给更强的初速
 	game.spawn_debris(position, _shape_points(), color, 1.4 if (elite or kind == "penta") else 0.8)
+	if kind == "weaver":
+		game.add_grid_ripple(position, 1.2, 0.55)
 	queue_free()

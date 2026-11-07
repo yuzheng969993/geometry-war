@@ -656,9 +656,18 @@ func _spawn_enemy() -> void:
 		pool.append("orbiter")
 	if wave >= 12:
 		pool.append("layer")
+	if wave >= 16:
+		pool.append("weaver")
+	if wave >= 20:
+		pool.append("weaver")
+		pool.append("layer")
 	if wave >= 9:
 		pool.append("gunner")
 	if wave >= 14:
+		pool.append("gunner")
+	if wave >= 24:
+		pool.append("weaver")
+		pool.append("layer")
 		pool.append("gunner")
 	var kind: String = pool[randi() % pool.size()]
 	var elite := false
