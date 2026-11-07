@@ -907,3 +907,20 @@ Area2D + CollisionShape + 轮廓 Line2D + 填充 Polygon2D + 尾迹 Line2D + 内
 验证：阶段 3 下 `--bosslog` 输出 `BOSS FIELD axis=0/1`，截图可见红带；
 第 21 波性能 6.1ms；autoplay（非 god）在 BOSS 波正常推进，
 玩家在带内停留时会掉命并计入 1 次（带外 0），符合预期。
+
+---
+
+## 迭代 40 · 2026-11-07：BOSS 奖励 + 布场敌人
+
+- **BOSS 击败额外抽卡**：打赢 BOSS 后下一次强化从 3 选 1 变成 **4 选 1**
+  （`draft_count_next`，`--draftlog` 会打印 `DRAFT boss -> 4 cards`）。
+- **敌人行为预计算**：原来每帧对 `kind` 字符串做 `match`（50 只 × 60Hz），
+  改为 `move_pattern` 整数，在 `setup()` 里算一次。
+- **新敌人 layer（第 12 波起）**：橙黄色六边形，保持 200px 距离绕行，每 3.6 秒
+  在脚下布一块**危险区**（六边形灼热地带，持续 5 秒，进去就扣血）。
+  - 危险区属于 `hazard` 组，自动试玩 bot 会主动绕开；
+  - 危险区碰撞**不走 Area2D**，而是在 `game._physics_process` 里对 `hazards`
+    数组做一次距离判定——实测 Area2D 版会让第 21 波慢 0.6~0.7ms；
+  - 危险区视觉每 2 帧更新一次。
+
+性能：第 21 波 avg 7.3~7.5ms（与加入 layer 之前持平），bench 5.4~5.7ms。

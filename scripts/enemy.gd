@@ -39,6 +39,10 @@ var wake_t := 0.0
 var phase := 0.0
 static var lod_cut := 64
 static var lod_redraw := 40
+var move_pattern := 0        # 0 直冲 1 游走 2 绕圈 3 分裂 4 绕行 5 炮台
+var keep_dist := 0.0          # >0 时保持距离
+var layer_cd := 2.0
+var layer_interval := 3.6
 var art_off := false
 var no_aa := false
 
@@ -94,6 +98,31 @@ func setup(k: String, target_node: Node2D, g: Node, wave_no := 1,
 			points = 30
 			color = Color(1.75, 0.65, 2.55)
 			spin = 0.9
+		"layer":
+			hp = 6
+			speed = 88.0
+			radius = 17.0
+			points = 22
+			color = Color(2.5, 1.5, 0.45)
+			spin = 1.1
+
+	match kind:
+		"square":
+			move_pattern = 0
+		"tri":
+			move_pattern = 1
+		"penta":
+			move_pattern = 2
+		"splitter":
+			move_pattern = 3
+		"orbiter":
+			move_pattern = 4
+		"gunner":
+			move_pattern = 5
+			keep_dist = 250.0
+		"layer":
+			move_pattern = 4
+			keep_dist = 200.0
 
 	# —— 随波次成长（指数） ——
 	# 30 波之后把指数从 1.15 放缓到 1.10：满配玩家的 DPS 在 20~25 波见顶，
@@ -332,33 +361,33 @@ func _physics_process(delta: float) -> void:
 	var dist := maxf(to.length(), 0.001)
 	var dir := to / dist
 
-	match kind:
-		"square":
+	# 按预计算的行为分支（原来是每帧对字符串做 match，50 只敌人 × 60Hz 的无效开销）
+	match move_pattern:
+		0:
 			var sway := dir.orthogonal() * sin(t * 1.6 + phase) * speed * 0.30
 			velocity = velocity.move_toward(dir * speed + sway, 520.0 * delta)
-		"tri":
+		1:
 			var sway2 := dir.orthogonal() * sin(t * 2.1 + phase) * speed * 0.25
 			velocity = velocity.move_toward(dir * speed * 0.7 + sway2, 300.0 * delta)
 			dash_cd -= delta
 			if dash_cd <= 0.0:
 				dash_cd = randf_range(0.9, 1.6)
 				velocity = dir.rotated(randf_range(-0.35, 0.35)) * 600.0
-		"penta":
+		2:
 			var wobble := dir.rotated(sin(t * 2.2 + phase) * 0.7)
 			var psway := dir.orthogonal() * sin(t * 0.9 + phase) * speed * 0.30
 			velocity = velocity.move_toward(wobble * speed + psway, 200.0 * delta)
-		"splitter":
+		3:
 			var ssway := dir.orthogonal() * sin(t * 1.2 + phase) * speed * 0.35
 			velocity = velocity.move_toward(dir * speed + ssway, 380.0 * delta)
-		"orbiter":
+		4:
 			var want := 190.0 + sin(t * 1.1 + phase) * 70.0
 			var oerr := dist - want
 			var oradial := dir * clampf(oerr * 2.4, -speed, speed)
 			var osign := 1.0 if sin(t * 0.35 + phase) >= 0.0 else -1.0
 			velocity = velocity.move_toward(oradial + dir.orthogonal() * speed * osign, 520.0 * delta)
-		"gunner":
-			var want2 := 250.0 + sin(t * 0.8 + phase) * 80.0
-			var err := dist - want2
+		_:
+			var err := dist - keep_dist
 			var radial := dir * clampf(err * 2.2, -speed, speed)
 			var gsign := 1.0 if sin(t * 0.45 + phase) >= 0.0 else -1.0
 			var tangent := dir.orthogonal() * speed * gsign * (0.6 + 0.4 * sin(t * 1.7 + phase))
@@ -372,6 +401,13 @@ func _physics_process(delta: float) -> void:
 					var tt := dist / 240.0
 					aim = ((p.position + p.velocity * tt * 0.45) - position).normalized()
 				game.spawn_enemy_bullet(position, aim, 260.0)
+
+	if kind == "layer":
+		layer_cd -= delta
+		if layer_cd <= 0.0:
+			layer_cd = layer_interval
+			if game != null and game.has_method("spawn_hazard"):
+				game.call("spawn_hazard", position, color, 5.0)
 
 	# 靠近边界时给一个向内的修正，避免贴墙滞留
 	if position.x < 46.0 or position.x > 1234.0 or position.y < 46.0 or position.y > 674.0:

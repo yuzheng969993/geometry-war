@@ -20,6 +20,7 @@ const DroneScript := preload("res://scripts/drone.gd")
 const MissileScript := preload("res://scripts/missile.gd")
 const MineScript := preload("res://scripts/mine.gd")
 const WellScript := preload("res://scripts/well.gd")
+const HazardScript := preload("res://scripts/hazard.gd")
 
 const UPGRADES := [
 	{"id": "rapid", "title": "RAPID FIRE", "desc": "射速 +18%", "max": 5,
@@ -78,6 +79,7 @@ var dust_node: CPUParticles2D
 
 var enemies: Array[Node] = []
 var bullets: Array = []
+var hazards: Array = []
 var wave := 0
 var score := 0
 var multiplier := 1.0
@@ -89,6 +91,7 @@ var combo := 0
 var combo_t := 0.0
 var peak_enemies := 0
 var up_levels := {}
+var draft_count_next := 3
 var skill_cd := {}
 var drones: Array = []
 var skill_hud_t := 0.0
@@ -632,6 +635,8 @@ func _spawn_enemy() -> void:
 		pool.append("splitter")
 	if wave >= 7:
 		pool.append("orbiter")
+	if wave >= 12:
+		pool.append("layer")
 	if wave >= 9:
 		pool.append("gunner")
 	if wave >= 14:
@@ -715,6 +720,14 @@ func _physics_process(_delta: float) -> void:
 			bucket.append(e)
 	if grid.is_empty():
 		return
+	# 布场危险区：手动判定，避免再给每个危险区挂一个 Area2D
+	if player != null and player.alive:
+		for h in hazards:
+			if not is_instance_valid(h):
+				continue
+			if player.position.distance_to(h.position) < float(h.radius) + 10.0:
+				player_hit()
+				break
 	for b in bullets:
 		if not is_instance_valid(b):
 			continue
@@ -811,6 +824,18 @@ func _update_boss_bar() -> void:
 
 func spawn_enemy_bullet(pos: Vector2, dir: Vector2, speed := 210.0) -> void:
 	_spawn_enemy_bullet.call_deferred(pos, dir * speed)
+
+
+func spawn_hazard(pos: Vector2, col: Color, dur := 5.0) -> void:
+	var h: Node2D = HazardScript.new()
+	h.setup(self, col, dur)
+	h.position = pos
+	add_child(h)
+	hazards.append(h)
+
+
+func remove_hazard(h: Node) -> void:
+	hazards.erase(h)
 
 
 func spawn_debris(pos: Vector2, points: PackedVector2Array, color: Color,
@@ -971,6 +996,10 @@ func _on_enemy_killed(enemy: Node, pos: Vector2, points: int, color: Color) -> v
 			spawn_pickup.call_deferred(pos + Vector2(randf_range(-70.0, 70.0),
 					randf_range(-60.0, 60.0)))
 		toast("BOSS DOWN   +%d" % gain, color)
+		# BOSS 战额外给一张卡：从 3 选 1 变成 4 选 1
+		draft_count_next = 4
+		if _has_arg("--draftlog"):
+			print("DRAFT boss -> 4 cards")
 	elif is_elite or randf() < (0.5 if big else 0.12):
 		spawn_pickup.call_deferred(pos)
 	if not is_boss and wave >= 6:
@@ -1645,7 +1674,8 @@ func _roll_upgrades(count: int) -> Array:
 
 
 func _show_upgrade_draft() -> void:
-	var cards := _roll_upgrades(3)
+	var cards := _roll_upgrades(draft_count_next)
+	draft_count_next = 3
 	if cards.is_empty():
 		start_wave()
 		return
