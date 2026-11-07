@@ -6,7 +6,9 @@ extends RefCounted
 # 新增：
 #   Fx.crack(parent, pos, color, size := 1.0)       命中/死亡时从中心炸开的折线裂纹，~0.26s
 #   Fx.shatter(parent, pos, points, color)          把多边形轮廓拆边向外甩飞的高亮碎片，0.35s
-# 两者各自限制同屏 10 个，并在同一帧内即时计数，密集调用不会堆积。
+#   Fx.protocol_lock(parent, pos, color, sides := 6) 协议/换装锁定：收拢多边形 + 中心十字闪，0.35s
+#   Fx.slot_pulse(parent, pos, color)               技能槽换装：三个同心八边形错峰亮起，0.30s
+# 前两者各自限制同屏 10 个，后两者为 4 / 6 个，均同一帧即时计数，密集调用不会堆积。
 
 const RingScript := preload("res://scripts/ring.gd")
 const ShockwaveScript := preload("res://scripts/shockwave.gd")
@@ -18,9 +20,12 @@ const HexwaveScript := preload("res://scripts/hexwave.gd")
 const StarburstScript := preload("res://scripts/starburst.gd")
 const CrackScript := preload("res://scripts/crack.gd")
 const ShatterScript := preload("res://scripts/shatter.gd")
+const ProtocolLockScript := preload("res://scripts/protocol_lock.gd")
+const SlotPulseScript := preload("res://scripts/slot_pulse.gd")
 
 const _BUDGET_GROUPS := [
 	"fx_burst", "fx_debris", "fx_bolt", "fx_ring", "fx_crack", "fx_shatter",
+	"fx_lock", "fx_slot",
 ]
 
 static var _dot: Texture2D = null
@@ -38,6 +43,9 @@ static var _bolt_next := 0
 # 仍可能到 60+/s。用一个 1s 窗口把总量压回红线（40 节点/秒）。
 static var _spawn_ms := 0
 static var _spawn_count := 0
+# 换装/协议两类 UI 特效各自的 1s 速率窗口（与并发上限叠加）：
+# 都是玩家主动触发的低频事件，12 次/秒已远超真实需要。
+static var _rate := {}
 
 
 static func flag(name: String) -> bool:
@@ -218,6 +226,43 @@ static func shatter(parent: Node, pos: Vector2, points: PackedVector2Array,
 	parent.add_child(s)
 
 
+static func protocol_lock(parent: Node, pos: Vector2, color: Color,
+		sides := 6) -> void:
+	# 选择波次协议/技能换装时的"锁定盖章"：多边形从 1.6R 收到 0.6R
+	# + 中心十字闪，0.35s。并发上限 4，同帧连续调用即时截断。
+	if disabled():
+		return
+	if flag("--nolock"):
+		return
+	if not _rate_allowed("fx_lock", 12):
+		return
+	if not _take_budget(parent, "fx_lock", 4):
+		return
+	var l: Node2D = ProtocolLockScript.new()
+	l.position = pos
+	l.setup(color, sides)
+	l.add_to_group("fx_lock")
+	parent.add_child(l)
+
+
+static func slot_pulse(parent: Node, pos: Vector2, color: Color) -> void:
+	# 技能槽换装的短脉冲：三个同心八边形错开 0.06s 亮起，0.30s，
+	# 单节点内绘制（最多 7 draw）。并发上限 6。
+	if disabled():
+		return
+	if flag("--noslot"):
+		return
+	if not _rate_allowed("fx_slot", 12):
+		return
+	if not _take_budget(parent, "fx_slot", 6):
+		return
+	var s: Node2D = SlotPulseScript.new()
+	s.position = pos
+	s.setup(color)
+	s.add_to_group("fx_slot")
+	parent.add_child(s)
+
+
 static func lightning(parent: Node, a: Vector2, b: Vector2, color: Color,
 		force := false) -> void:
 	if disabled():
@@ -302,6 +347,22 @@ static func _spawn_allowed() -> bool:
 	if _spawn_count >= 40:
 		return false
 	_spawn_count += 1
+	return true
+
+
+static func _rate_allowed(key: String, cap: int) -> bool:
+	# 每个 key 独立 1s 窗口；与 _take_budget 的并发上限叠加，
+	# 同帧批量调用时先撞速率上限、再撞并发上限，两层都不会失效。
+	var now_ms := Time.get_ticks_msec()
+	var rec: Dictionary = _rate.get(key, {})
+	if rec.is_empty() or now_ms - int(rec.get("ms", 0)) >= 1000:
+		rec = {"ms": now_ms, "n": 0}
+	var n := int(rec.get("n", 0))
+	if n >= cap:
+		_rate[key] = rec
+		return false
+	rec["n"] = n + 1
+	_rate[key] = rec
 	return true
 
 

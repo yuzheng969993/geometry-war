@@ -548,6 +548,8 @@ func _resume_game() -> void:
 	get_tree().paused = false
 	if pause_menu != null:
 		pause_menu.close()
+	if hud != null:
+		hud.visible = true
 
 
 func _skill_entries() -> Array:
@@ -571,6 +573,11 @@ func _refresh_loadout() -> void:
 
 
 func _on_toggle_skill(id: String) -> void:
+	var d := _upgrade_data(id)
+	var col: Color = d.get("color", Color(0.9, 2.2, 2.6))
+	if pause_menu != null:
+		# 脉冲挂在暂停层上，才不会被 0.8 暗幕盖住
+		Fx.slot_pulse(pause_menu, Vector2(640.0, 260.0), col)
 	if active_skills.has(id):
 		active_skills.erase(id)
 	elif active_skills.size() < _slot_cap():
@@ -589,6 +596,10 @@ func _toggle_pause() -> void:
 		_resume_game()
 	else:
 		_refresh_loadout()
+		if pause_menu.has_method("set_boss_warning"):
+			pause_menu.set_boss_warning((wave + 1) % 5 == 0)
+		if hud != null:
+			hud.visible = false
 		get_tree().paused = true
 		pause_menu.open()
 
@@ -2150,7 +2161,9 @@ func _protocol_ok(p: Dictionary) -> bool:
 		return false
 	if id == "proto_surge" and active_skills.is_empty():
 		return false
-	if (id == "proto_siege" or id == "proto_elitehunt") and elite_wave:
+	# 注意：协议选择发生在 elite_wave 赋值之前，这里必须自己推算本波是否为精英波
+	var upcoming_elite := wave % 7 == 0 and wave % 5 != 0
+	if (id == "proto_siege" or id == "proto_elitehunt") and upcoming_elite:
 		return false
 	if id == "proto_drought" and wave % 11 == 0:
 		return false
@@ -2268,6 +2281,8 @@ func _apply_protocol(id: String) -> void:
 	if not data.is_empty():
 		label = str(data["title"])
 		toast("PROTOCOL  " + label, data["color"])
+		if player != null:
+			Fx.protocol_lock(self, player.position, data["color"], 8)
 	for i in proto_bonus_pickups:
 		spawn_pickup(Vector2(randf_range(180.0, 1100.0), randf_range(160.0, 560.0)), "", true)
 	last_protocol_id = id
@@ -2326,6 +2341,8 @@ func _on_upgrade_chosen(id: String) -> void:
 	if str(data.get("kind", "")) == "skill" and before == 0:
 		var slot := _equip_skill(id)
 		toast("SKILL " + str(data.get("title", id)) + " → " + slot, Color(1.4, 2.2, 1.4))
+		if player != null:
+			Fx.slot_pulse(self, player.position, Color(data.get("color", Color(0.9, 2.2, 2.6))))
 	_apply_upgrade(id)
 	_update_hud()
 	_update_stats()
