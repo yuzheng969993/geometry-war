@@ -95,6 +95,7 @@ var draft_count_next := 3
 var skill_cd := {}
 var drones: Array = []
 var skill_hud_t := 0.0
+var music_t := 0.0
 var aura_tick := 0.0
 var plasma_ring: Line2D
 var autoplay := false
@@ -504,6 +505,10 @@ func _process(delta: float) -> void:
 		dust_node.speed_scale = 1.0 + 0.25 * clampf(multiplier - 1.0, 0.0, 8.9)
 	if player != null:
 		player.set_aura(multiplier)
+	music_t -= delta
+	if music_t <= 0.0:
+		music_t = 0.2
+		Sfx.set_music_intensity(clampf((multiplier - 1.0) / 8.9, 0.0, 1.0))
 	ripple_cd = maxf(ripple_cd - delta, 0.0)
 	popup_cd = maxf(popup_cd - delta, 0.0)
 	peak_enemies = maxi(peak_enemies, enemies.size())

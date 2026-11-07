@@ -9,6 +9,8 @@ const VOICES := 16
 var _players: Array[AudioStreamPlayer] = []
 var _streams: Dictionary = {}
 var _cursor := 0
+var _music: AudioStreamPlayer = null
+var _music_target := -20.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -32,6 +34,65 @@ func _ready() -> void:
 	_streams["missile"] = _tone(980.0, 320.0, 0.13, 0.15, 0.35)
 	_streams["mine"] = _tone(200.0, 110.0, 0.09, 0.15, 0.55)
 	_streams["well"] = _tone(85.0, 340.0, 0.36, 0.16, 0.22)
+	_ready_music()
+
+
+func _ready_music() -> void:
+	_music = AudioStreamPlayer.new()
+	_music.stream = _build_music()
+	_music.volume_db = -22.0
+	add_child(_music)
+	_music.play()
+
+
+func set_music_intensity(k: float) -> void:
+	# 倍率越高，鼓点越响、音高略微上抬
+	if _music == null:
+		return
+	var kk := clampf(k, 0.0, 1.0)
+	_music_target = -22.0 + 9.0 * kk
+	_music.volume_db = lerpf(_music.volume_db, _music_target, 0.05)
+	_music.pitch_scale = lerpf(_music.pitch_scale, 1.0 + 0.05 * kk, 0.05)
+
+
+func _build_music() -> AudioStreamWAV:
+	# 8 秒循环：120BPM、4 小节，低频脉冲 + 三角波琶音 + 极轻噪声 hi-hat
+	var dur := 8.0
+	var n := int(RATE * dur)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var roots := [55.0, 65.41, 49.0, 43.65]      # A1 C2 G1 F1
+	var arp := [220.0, 261.63, 329.63, 261.63]   # A3 C4 E4 C4
+	var beat := 0.5
+	for i in n:
+		var t := float(i) / float(RATE)
+		var bar := int(t / 2.0) % 4
+		var ph := fmod(t, beat)
+		# 低音：每拍一个衰减正弦 + 轻微方波
+		var env := exp(-ph * 7.0)
+		var low := sin(TAU * roots[bar] * t) * 0.55 + sin(TAU * roots[bar] * 2.0 * t) * 0.18
+		var s := low * env * 0.5
+		# 琶音：八分音符，三角波近似
+		var step := int(t / (beat * 0.5)) % 4
+		var aph := fmod(t, beat * 0.5)
+		var aenv := exp(-aph * 11.0)
+		var tri := 2.0 * absf(2.0 * fmod(t * arp[step], 1.0) - 1.0) - 1.0
+		s += tri * aenv * 0.10
+		# hi-hat：八分音符的短噪声
+		if aph < 0.02:
+			s += _rng.randf_range(-1.0, 1.0) * (1.0 - aph / 0.02) * 0.05
+		var v := int(clampf(s, -1.0, 1.0) * 32767.0)
+		data[i * 2] = v & 0xff
+		data[i * 2 + 1] = (v >> 8) & 0xff
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.stereo = false
+	w.data = data
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = n
+	return w
 
 
 func play(sound: String, pitch := 1.0) -> void:
