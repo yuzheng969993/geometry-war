@@ -5,10 +5,13 @@ extends CanvasLayer
 
 signal resumed
 signal quit_requested
+signal toggle_skill(id: String)
 
 var muted := false
 var title: Label
 var hint: Label
+var loadout: Label
+var rows: Array = []
 
 
 func _ready() -> void:
@@ -24,7 +27,7 @@ func _ready() -> void:
 
 	title = Label.new()
 	title.text = "PAUSED"
-	title.position = Vector2(0, 250)
+	title.position = Vector2(0, 150)
 	title.size = Vector2(1280, 80)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 56)
@@ -34,7 +37,7 @@ func _ready() -> void:
 	add_child(title)
 
 	hint = Label.new()
-	hint.position = Vector2(0, 350)
+	hint.position = Vector2(0, 240)
 	hint.size = Vector2(1280, 120)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 22)
@@ -42,9 +45,17 @@ func _ready() -> void:
 	add_child(hint)
 	_refresh_hint()
 
+	loadout = Label.new()
+	loadout.position = Vector2(360, 300)
+	loadout.size = Vector2(600, 300)
+	loadout.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	loadout.add_theme_font_size_override("font_size", 17)
+	loadout.add_theme_color_override("font_color", Color(0.8, 1.5, 1.9))
+	add_child(loadout)
+
 	var foot := Label.new()
-	foot.text = "ESC / 1  RESUME      M  MUTE      Q  QUIT"
-	foot.position = Vector2(0, 560)
+	foot.text = "ESC  RESUME    ·    1-8  EQUIP / RESERVE    ·    M  MUTE    ·    Q  QUIT"
+	foot.position = Vector2(0, 588)
 	foot.size = Vector2(1280, 28)
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	foot.add_theme_font_size_override("font_size", 16)
@@ -54,6 +65,16 @@ func _ready() -> void:
 
 func _refresh_hint() -> void:
 	hint.text = "AUDIO:  " + ("MUTED" if muted else "ON")
+
+
+func set_loadout(entries: Array, cap: int, used: int) -> void:
+	rows = entries
+	var nl := String.chr(10)
+	loadout.text = "LOADOUT  %d / %d%s" % [used, cap, nl]
+	for i in rows.size():
+		var r: Dictionary = rows[i]
+		var mark := "[ACTIVE ]" if bool(r["active"]) else "[RESERVE]"
+		loadout.text += "%d  %-14s Lv%d  %s%s" % [i + 1, str(r["title"]), int(r["lvl"]), mark, nl]
 
 
 func open() -> void:
@@ -70,8 +91,13 @@ func _input(event: InputEvent) -> void:
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
+	if event.keycode >= KEY_1 and event.keycode <= KEY_8:
+		var idx: int = event.keycode - KEY_1
+		if idx < rows.size():
+			toggle_skill.emit(str(rows[idx]["id"]))
+		return
 	match event.keycode:
-		KEY_ESCAPE, KEY_1:
+		KEY_ESCAPE:
 			resumed.emit()
 		KEY_M:
 			muted = not muted

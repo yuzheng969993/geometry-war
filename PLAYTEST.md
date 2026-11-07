@@ -1325,3 +1325,31 @@ BOSS 召唤池（count ≥ 5）也加入两者。
   `--prototest` 直接弹出协议卡面用于截图回归。
 
 验证：第 4 波自动触发并打印协议；第 3 波起步 24 秒推进到第 6 波，无脚本报错。
+
+---
+
+## 迭代 62 · 2026-11-08：技能槽（P3）+ 协议池扩到 10 条
+
+### 技能槽（按 docs/CONTENT_V2.md §2）
+- `up_levels` 仍是"拥有等级"的唯一真源；新增 `active_skills`（最多 4 个）。
+- **执行路径全部走 `_skill_lvl()` = 在主动槽才返回等级**；卡池/升级上限仍看 `_owned_lvl()`。
+- 槽位解锁：开局 2 → 清波 4 后 3 → 清波 9 后 4。
+- 获得新技能自动装到空槽，没有空槽则进储备（toast `SKILL XXX → ACTIVE/RESERVE`）。
+- **补偿**：`_skill_power()` = ACTIVE SYNC ×1.20（4 槽解锁后）× RESERVE LINK `1+min(16%, 1%/储备等级)`，
+  已乘进 8 个技能的全部伤害公式；BOSS 血量估算改为只计主动技能。
+- **换装 UI**：暂停菜单列出所有已拥有技能（`LOADOUT n/cap`），按 `1-8` 切换 ACTIVE / RESERVE，
+  满槽时拒绝并提示 `SLOTS FULL`；换下无人机立即 despawn、光环立即关闭。
+- HUD 技能行首增加 `SLOTS n/cap`。
+
+### 协议池 10 条（按 docs/CONTENT_V2.md §1.4）
+OVERCLOCK / BLITZ / TRUCE / TREASURE HUNT / SWARM / SKILL SURGE / SIEGE /
+GLASS ENGINE / DROUGHT / ELITE HUNT。
+新增钩子：`proto_cd_mul`（技能冷却）、`proto_skill_dmg`（技能伤害）、
+`proto_elite_add`（精英概率）、`proto_spawn_bonus`（额外生成）、`proto_no_elite`（休战）、
+`proto_bonus_pickups`（额外拾取）。协议卡面按 `PROTOCOL / THIS WAVE` 展示。
+
+验证：
+- `--loadouttest` 打印 `LOADOUT start: [lance, nova]` → 满槽拒绝 → 换装后 `[nova, tesla]`，
+  `SKILL POWER 1.16`；
+- `--protocollog` 在 wave 4 / 8 分别触发 `proto_glass` / `proto_swarm`；
+- 60 秒试玩到第 9 波、206 击杀，无脚本报错。

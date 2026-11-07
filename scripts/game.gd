@@ -25,14 +25,26 @@ const TitleScript := preload("res://scripts/title.gd")
 const PauseScript := preload("res://scripts/pause_menu.gd")
 const SAVE_PATH := "user://geometry_war.cfg"
 const PROTOCOLS := [
-	{"id": "proto_horde", "title": "HORDE", "desc": "本波敌人 +35%
-击杀不再掉道具", "color": Color(2.6, 0.8, 0.6)},
-	{"id": "proto_gold", "title": "GOLD RUSH", "desc": "本波分数 +60%
-但敌人不掉道具", "color": Color(2.6, 2.0, 0.4)},
-	{"id": "proto_glass", "title": "GLASS CANNON", "desc": "本波你的伤害 +50%
-敌人移速 +15%", "color": Color(2.4, 0.6, 2.2)},
-	{"id": "proto_bulwark", "title": "BULWARK", "desc": "本波敌人血量 +30%
-掉落上限 +3", "color": Color(0.6, 1.8, 2.6)},
+	{"id": "proto_overclock", "title": "OVERCLOCK", "desc": "敌人血量 +25%
+掉落上限 12 · 分数 +25%", "color": Color(2.4, 1.6, 0.6)},
+	{"id": "proto_blitz", "title": "BLITZ", "desc": "敌人移速 +30%
+敌人血量 -15% · 分数 +20%", "color": Color(2.6, 0.8, 0.5)},
+	{"id": "proto_truce", "title": "TRUCE", "desc": "本波无精英
+立即 +1 重抽", "color": Color(0.6, 1.6, 2.4)},
+	{"id": "proto_treasure", "title": "TREASURE HUNT", "desc": "额外 3 个拾取 · 上限 10
+敌人血量 +15% · 分数 +10%", "color": Color(2.6, 2.0, 0.4)},
+	{"id": "proto_swarm", "title": "SWARM", "desc": "生成数 +8
+敌人血量 -25% · 分数 +25%", "color": Color(2.2, 1.0, 2.4)},
+	{"id": "proto_surge", "title": "SKILL SURGE", "desc": "技能冷却 -30% · 技能伤害 +15%
+敌人血量 +15% · 分数 +15%", "color": Color(0.6, 2.2, 1.6)},
+	{"id": "proto_siege", "title": "SIEGE", "desc": "敌人血量 +40%
+生成数 -25% · 分数 +30%", "color": Color(1.6, 1.4, 2.6)},
+	{"id": "proto_glass", "title": "GLASS ENGINE", "desc": "你的伤害 +30% · 分数 +40%
+敌人血量 +10%", "color": Color(2.4, 0.6, 2.2)},
+	{"id": "proto_drought", "title": "DROUGHT", "desc": "本波不掉落任何道具
+伤害 +40% · 分数 +100%", "color": Color(2.0, 1.2, 0.8)},
+	{"id": "proto_elitehunt", "title": "ELITE HUNT", "desc": "精英概率 +15%
+分数 +30%", "color": Color(2.6, 0.9, 1.4)},
 ]
 
 const SKILL_CD_IDS := ["skill_lance", "skill_nova", "skill_tesla", "skill_missile",
@@ -121,6 +133,12 @@ var proto_dmg_mul := 1.0
 var proto_score_mul := 1.0
 var proto_spawn_mul := 1.0
 var proto_drop_cap := 8
+var proto_cd_mul := 1.0
+var proto_skill_dmg := 1.0
+var proto_elite_add := 0.0
+var proto_bonus_pickups := 0
+var proto_no_elite := false
+var proto_spawn_bonus := 0
 var elite_wave := false
 var skill_cd := {}
 var drones: Array = []
@@ -129,6 +147,7 @@ var music_t := 0.0
 var pause_menu: CanvasLayer
 var crack_cd := 0.0
 var rerolls := 3
+var active_skills: Array[String] = []
 var last_stand_used := false
 var last_stand_t := 0.0
 var slow_mul := 1.0
@@ -234,6 +253,8 @@ func _ready() -> void:
 	var sw := _arg_value("--startwave=")
 	if sw != "":
 		wave = maxi(int(sw) - 1, 0)
+	if _has_arg("--loadouttest"):
+		_loadout_test()
 	if _has_arg("--prototest"):
 		_protocol_test()
 	if _has_arg("--laststandtest"):
@@ -513,6 +534,7 @@ func _setup_pause_menu() -> void:
 	pause_menu = PauseScript.new()
 	pause_menu.resumed.connect(_resume_game)
 	pause_menu.quit_requested.connect(_quit_game)
+	pause_menu.toggle_skill.connect(_on_toggle_skill)
 	add_child(pause_menu)
 
 
@@ -527,12 +549,45 @@ func _resume_game() -> void:
 		pause_menu.close()
 
 
+func _skill_entries() -> Array:
+	var out: Array = []
+	for u in UPGRADES:
+		if str(u.get("kind", "")) != "skill":
+			continue
+		var sid := str(u["id"])
+		var lv := _owned_lvl(sid)
+		if lv <= 0:
+			continue
+		out.append({"id": sid, "title": str(u["title"]), "lvl": lv,
+				"active": active_skills.has(sid)})
+	return out
+
+
+func _refresh_loadout() -> void:
+	if pause_menu == null:
+		return
+	pause_menu.set_loadout(_skill_entries(), _slot_cap(), active_skills.size())
+
+
+func _on_toggle_skill(id: String) -> void:
+	if active_skills.has(id):
+		active_skills.erase(id)
+	elif active_skills.size() < _slot_cap():
+		active_skills.append(id)
+	else:
+		toast("SLOTS FULL", Color(2.4, 1.2, 1.2))
+	_refresh_loadout()
+	_sync_drones()
+	_update_skills_hud()
+
+
 func _toggle_pause() -> void:
 	if pause_menu == null:
 		return
 	if get_tree().paused:
 		_resume_game()
 	else:
+		_refresh_loadout()
 		get_tree().paused = true
 		pause_menu.open()
 
@@ -724,6 +779,12 @@ func start_wave() -> void:
 	proto_score_mul = 1.0
 	proto_spawn_mul = 1.0
 	proto_drop_cap = 8
+	proto_cd_mul = 1.0
+	proto_skill_dmg = 1.0
+	proto_elite_add = 0.0
+	proto_bonus_pickups = 0
+	proto_no_elite = false
+	proto_spawn_bonus = 0
 	laser_cd = 3.5
 	if wave % 5 == 0:
 		spawn_left = 0
@@ -739,10 +800,10 @@ func start_wave() -> void:
 	if wave % 4 == 0 and wave % 5 != 0:
 		await _show_protocol_draft()
 	# 特殊波次：每 7 波精英波、每 11 波宝箱波（不覆盖 BOSS 波）
-	elite_wave = (wave % 7 == 0 and wave % 5 != 0)
+	elite_wave = (wave % 7 == 0 and wave % 5 != 0) and not proto_no_elite
 	var treasure := wave % 11 == 0
 	spawn_left = mini(12 + wave * 3, 56)
-	spawn_left = int(float(spawn_left) * proto_spawn_mul)
+	spawn_left = int(float(spawn_left) * proto_spawn_mul) + proto_spawn_bonus
 	if elite_wave:
 		spawn_left = int(float(spawn_left) * 0.62)
 	wave_burst = true
@@ -799,7 +860,7 @@ func _spawn_enemy() -> void:
 	var kind: String = pool[randi() % pool.size()]
 	var elite := elite_wave and randf() < 0.5
 	if not elite and wave >= 3:
-		elite = randf() < clampf(0.05 + 0.025 * float(wave - 3), 0.0, 0.28)
+		elite = randf() < clampf(0.05 + 0.025 * float(wave - 3) + proto_elite_add, 0.0, 0.43)
 	var e: Enemy = EnemyScript.new()
 	e.setup(kind, player, self, wave, elite)
 	e.position = _edge_point()
@@ -1001,9 +1062,8 @@ func _spawn_boss(n: int) -> void:
 func _total_dps_est() -> float:
 	# 主炮 DPS × 技能加成（每个技能等级约 +12%）
 	var lv := 0
-	for u in UPGRADES:
-		if str(u.get("kind", "")) == "skill":
-			lv += int(up_levels.get(str(u["id"]), 0))
+	for sid in active_skills:
+		lv += int(up_levels.get(sid, 0))
 	return _player_dps() * (1.0 + 0.12 * float(lv))
 
 
@@ -1386,7 +1446,51 @@ func _game_over() -> void:
 	_save_progress()
 
 
+func _owned_lvl(id: String) -> int:
+	return int(up_levels.get(id, 0))
+
+
+func _slot_cap() -> int:
+	# 技能槽解锁：开局 2，清波 4 后 3，清波 9 后 4
+	if wave >= 10:
+		return 4
+	if wave >= 5:
+		return 3
+	return 2
+
+
+func _equip_skill(id: String) -> String:
+	# 返回 "ACTIVE" 或 "RESERVE"
+	if active_skills.has(id):
+		return "ACTIVE"
+	if active_skills.size() < _slot_cap():
+		active_skills.append(id)
+		return "ACTIVE"
+	return "RESERVE"
+
+
+func _skill_power() -> float:
+	# ACTIVE SYNC +20%（4 槽解锁后生效） + RESERVE LINK 每级储备 +1%（上限 +16%）
+	var power := 1.0
+	if _slot_cap() >= 4:
+		power *= 1.20
+	var reserve := 0
+	for u in UPGRADES:
+		if str(u.get("kind", "")) != "skill":
+			continue
+		var sid := str(u["id"])
+		if active_skills.has(sid):
+			continue
+		reserve += _owned_lvl(sid)
+	power *= 1.0 + minf(0.01 * float(reserve), 0.16)
+	power *= proto_skill_dmg
+	return power
+
+
 func _skill_lvl(id: String) -> int:
+	# 执行路径：只有装备在主动槽的技能才会施放
+	if not active_skills.has(id):
+		return 0
 	return int(up_levels.get(id, 0))
 
 
@@ -1416,17 +1520,17 @@ func _tick_skills(delta: float) -> void:
 func _skill_cooldown(id: String, lvl: int) -> float:
 	match id:
 		"skill_lance":
-			return maxf(4.5, 10.0 - 1.6 * float(lvl - 1))
+			return maxf(4.5, 10.0 - 1.6 * float(lvl - 1)) * proto_cd_mul
 		"skill_nova":
-			return maxf(12.0, 30.0 - 6.0 * float(lvl - 1))
+			return maxf(12.0, 30.0 - 6.0 * float(lvl - 1)) * proto_cd_mul
 		"skill_tesla":
-			return maxf(1.4, 4.0 - 0.6 * float(lvl - 1))
+			return maxf(1.4, 4.0 - 0.6 * float(lvl - 1)) * proto_cd_mul
 		"skill_missile":
-			return maxf(2.0, 3.5 - 0.5 * float(lvl - 1))
+			return maxf(2.0, 3.5 - 0.5 * float(lvl - 1)) * proto_cd_mul
 		"skill_well":
-			return maxf(7.0, 12.0 - 1.5 * float(lvl - 1))
+			return maxf(7.0, 12.0 - 1.5 * float(lvl - 1)) * proto_cd_mul
 		"skill_mine":
-			return maxf(1.5, 2.5 - 0.3 * float(lvl - 1))
+			return maxf(1.5, 2.5 - 0.3 * float(lvl - 1)) * proto_cd_mul
 	return 5.0
 
 
@@ -1436,7 +1540,7 @@ func _cast_skill(id: String, lvl: int) -> bool:
 			if enemies.is_empty():
 				return false
 			var x := _best_lance_x()
-			var dmg := int(round((14.0 + 10.0 * float(lvl - 1)) * _wave_scale()))
+			var dmg := int(round((14.0 + 10.0 * float(lvl - 1)) * _wave_scale() * _skill_power()))
 			var o: Node2D = OrbitalScript.new()
 			o.setup(x, dmg, self)
 			add_child(o)
@@ -1520,7 +1624,7 @@ func lance_damage(x: float, dmg: int) -> void:
 func _cast_nova(lvl: int) -> bool:
 	if player == null:
 		return false
-	var dmg := int(round((26.0 + 22.0 * float(lvl - 1)) * _wave_scale()))
+	var dmg := int(round((26.0 + 22.0 * float(lvl - 1)) * _wave_scale() * _skill_power()))
 	var c := player.position
 	# 联动：同时拥有「引力场」时，新星变成 GRAVITY NOVA——
 	# 伤害 +35%，并在爆心留下一个短暂的引力场把残余敌人吸进来。
@@ -1558,7 +1662,7 @@ func _cast_nova(lvl: int) -> bool:
 func _cast_tesla(lvl: int) -> bool:
 	if player == null or enemies.is_empty():
 		return false
-	var dmg := int(round((4.0 + 3.0 * float(lvl - 1)) * _wave_scale()))
+	var dmg := int(round((4.0 + 3.0 * float(lvl - 1)) * _wave_scale() * _skill_power()))
 	var targets := _nearest_enemies(player.position, 620.0, 2 + lvl)
 	if targets.is_empty():
 		return false
@@ -1576,7 +1680,7 @@ func _cast_missiles(lvl: int) -> bool:
 	var targets := _nearest_enemies(player.position, 720.0, n)
 	if targets.is_empty():
 		return false
-	var dmg := int(round((6.0 + 5.0 * float(lvl - 1)) * _wave_scale()))
+	var dmg := int(round((6.0 + 5.0 * float(lvl - 1)) * _wave_scale() * _skill_power()))
 	for i in n:
 		var tgt = targets[i % targets.size()]
 		var m: Node2D = MissileScript.new()
@@ -1590,7 +1694,7 @@ func _cast_well(lvl: int) -> bool:
 	var target = _densest_enemy()
 	if target == null:
 		return false
-	var dmg := int(round((5.0 + 4.0 * float(lvl - 1)) * _wave_scale()))
+	var dmg := int(round((5.0 + 4.0 * float(lvl - 1)) * _wave_scale() * _skill_power()))
 	var w: Node2D = WellScript.new()
 	w.setup(self, target.position, dmg, 240.0 + 20.0 * float(lvl), 1.4)
 	add_child(w)
@@ -1603,7 +1707,7 @@ func _cast_mine(lvl: int) -> bool:
 		return false
 	if get_tree().get_nodes_in_group("skill_mine").size() >= 12:
 		return true
-	var dmg := int(round((14.0 + 11.0 * float(lvl - 1)) * _wave_scale()))
+	var dmg := int(round((14.0 + 11.0 * float(lvl - 1)) * _wave_scale() * _skill_power()))
 	var m: Node2D = MineScript.new()
 	m.add_to_group("skill_mine")
 	m.setup(self, player.position, dmg, Color(2.4, 1.6, 0.5))
@@ -1739,7 +1843,7 @@ func _sync_aura(delta: float) -> void:
 	aura_tick -= delta
 	if aura_tick <= 0.0:
 		aura_tick = 0.35
-		var dmg := int(round((2.0 + 2.0 * float(lvl - 1)) * _wave_scale()))
+		var dmg := int(round((2.0 + 2.0 * float(lvl - 1)) * _wave_scale() * _skill_power()))
 		if _damage_radius(player.position, r, dmg) > 0:
 			aura_flash = 0.09
 			Fx.ring(self, player.position, Color(1.8, 0.6, 2.6, 0.9), r, 0.22, 8, 1.2)
@@ -1783,7 +1887,7 @@ func _sync_drones() -> void:
 	if want <= 0 or player == null:
 		return
 	# 审计：无人机满级 DPS 318 是 8 技能中位的 5.3 倍（还额外继承了玩家穿透）
-	var dmg := int(round((4.0 + 2.0 * float(want - 1)) * _wave_scale()))
+	var dmg := int(round((4.0 + 2.0 * float(want - 1)) * _wave_scale() * _skill_power()))
 	var interval := 0.75 - 0.06 * float(want - 1)
 	# 联动：拥有等离子光环时，无人机"过载"，射速 +18%
 	if _skill_lvl("skill_aura") > 0:
@@ -1817,7 +1921,8 @@ func _update_skills_hud() -> void:
 		parts.append("MINE %.1fs" % maxf(float(skill_cd.get("skill_mine", 0.0)), 0.0))
 	if _skill_lvl("skill_aura") > 0:
 		parts.append("AURA %d" % _skill_lvl("skill_aura"))
-	skills_label.text = "   ".join(parts)
+	var used := active_skills.size()
+	skills_label.text = "SLOTS %d/%d   " % [used, _slot_cap()] + "   ".join(parts)
 
 
 func mark_hud() -> void:
@@ -1849,9 +1954,9 @@ func _update_hud() -> void:
 
 # ---------------------------------------------------------------- 奖励 / 肉鸽强化
 
-func spawn_pickup(pos: Vector2, forced := "") -> void:
+func spawn_pickup(pos: Vector2, forced := "", ignore_cap := false) -> void:
 	# 设计案：每波掉落上限 8 个，溢出直接转分数（同时减少同屏拾取节点）
-	if forced == "" and drops_wave >= proto_drop_cap:
+	if forced == "" and not ignore_cap and drops_wave >= proto_drop_cap:
 		score += 150
 		mark_hud()
 		return
@@ -1952,7 +2057,10 @@ func collect_pickup(kind: String, pos: Vector2) -> void:
 				text = "+400"
 			else:
 				got = pool[randi() % pool.size()]
+				var was_zero := int(up_levels.get(got, 0)) == 0
 				up_levels[got] = int(up_levels.get(got, 0)) + 1
+				if was_zero:
+					_equip_skill(got)
 				text = "SKILL  " + got.trim_prefix("skill_").to_upper()
 				if _has_arg("--picklog"):
 					print("PICKUP skill=%s lv=%d" % [got, int(up_levels.get(got, 0))])
@@ -2055,23 +2163,60 @@ func _show_protocol_draft() -> void:
 
 
 func _apply_protocol(id: String) -> void:
+	var label := id
 	match id:
-		"proto_horde":
-			proto_spawn_mul = 1.35
-			proto_drop_cap = 0
-			toast("PROTOCOL  HORDE", Color(2.6, 0.8, 0.6))
-		"proto_gold":
-			proto_score_mul = 1.6
-			proto_drop_cap = 0
-			toast("PROTOCOL  GOLD RUSH", Color(2.6, 2.0, 0.4))
+		"proto_overclock":
+			proto_hp_mul = 1.25
+			proto_drop_cap = 12
+			proto_score_mul = 1.25
+		"proto_blitz":
+			proto_speed_mul = 1.30
+			proto_hp_mul = 0.85
+			proto_score_mul = 1.20
+		"proto_truce":
+			proto_no_elite = true
+			rerolls += 1
+		"proto_treasure":
+			proto_hp_mul = 1.15
+			proto_drop_cap = 10
+			proto_bonus_pickups = 3
+			proto_score_mul = 1.10
+		"proto_swarm":
+			proto_spawn_mul = 1.0
+			proto_hp_mul = 0.75
+			proto_drop_cap = 9
+			proto_score_mul = 1.25
+			proto_spawn_bonus = 8
+		"proto_surge":
+			proto_cd_mul = 0.70
+			proto_skill_dmg = 1.15
+			proto_hp_mul = 1.15
+			proto_score_mul = 1.15
+		"proto_siege":
+			proto_hp_mul = 1.40
+			proto_spawn_mul = 0.75
+			proto_score_mul = 1.30
 		"proto_glass":
-			proto_dmg_mul = 1.5
-			proto_speed_mul = 1.15
-			toast("PROTOCOL  GLASS CANNON", Color(2.4, 0.6, 2.2))
-		"proto_bulwark":
-			proto_hp_mul = 1.3
-			proto_drop_cap = 11
-			toast("PROTOCOL  BULWARK", Color(0.6, 1.8, 2.6))
+			proto_dmg_mul = 1.30
+			proto_score_mul = 1.40
+			proto_hp_mul = 1.10
+		"proto_drought":
+			proto_drop_cap = 0
+			proto_dmg_mul = 1.40
+			proto_score_mul = 2.00
+		"proto_elitehunt":
+			proto_elite_add = 0.15
+			proto_score_mul = 1.30
+	var data := {}
+	for p in PROTOCOLS:
+		if str(p["id"]) == id:
+			data = p
+			break
+	if not data.is_empty():
+		label = str(data["title"])
+		toast("PROTOCOL  " + label, data["color"])
+	for i in proto_bonus_pickups:
+		spawn_pickup(Vector2(randf_range(180.0, 1100.0), randf_range(160.0, 560.0)), "", true)
 	if autoplay and _has_arg("--protocollog"):
 		print("PROTOCOL wave=%d %s" % [wave, id])
 
@@ -2123,10 +2268,13 @@ func _on_upgrade_chosen(id: String) -> void:
 		hud.visible = true
 	var before := int(up_levels.get(id, 0))
 	up_levels[id] = before + 1
+	var data := _upgrade_data(id)
+	if str(data.get("kind", "")) == "skill" and before == 0:
+		var slot := _equip_skill(id)
+		toast("SKILL " + str(data.get("title", id)) + " → " + slot, Color(1.4, 2.2, 1.4))
 	_apply_upgrade(id)
 	_update_hud()
 	_update_stats()
-	var data := _upgrade_data(id)
 	if str(data.get("kind", "")) == "skill" and up_levels[id] == int(data["max"]):
 		_evolution_fx(str(data.get("title", id)), Color(data["color"]))
 	start_wave()
@@ -2160,10 +2308,13 @@ func _apply_upgrade(id: String) -> void:
 
 
 func _max_build() -> void:
+	active_skills.clear()
 	for u in UPGRADES:
 		var id: String = str(u["id"])
 		var maxl: int = int(u["max"])
 		up_levels[id] = maxl
+		if str(u.get("kind", "")) == "skill":
+			_equip_skill(id)
 		for i in maxl:
 			if id == "life":
 				lives = mini(lives + 1, 5)
@@ -2400,7 +2551,10 @@ func _apply_meta_perks() -> void:
 				if player != null:
 					player.fire_interval_scale *= 0.90
 			"meta_skill":
-				up_levels[str(o["skill"])] = int(up_levels.get(str(o["skill"]), 0)) + 1
+				var sk := str(o["skill"])
+				if int(up_levels.get(sk, 0)) == 0:
+					_equip_skill(sk)
+				up_levels[sk] = int(up_levels.get(sk, 0)) + 1
 		toast("META  " + str(o["title"]), Color(o["color"]))
 		print("META chosen: ", str(o["id"]))
 		break
@@ -2518,6 +2672,18 @@ func _apply_ablation(list: String) -> void:
 			"bullets":
 				if player != null:
 					player.auto_fire = false
+
+
+func _loadout_test() -> void:
+	await get_tree().create_timer(1.0).timeout
+	# 在 maxbuild（8 技能全满、2 槽）下验证换装逻辑
+	print("LOADOUT start: active=", active_skills)
+	_on_toggle_skill("skill_tesla")     # 槽位已满 → 应被拒绝
+	print("LOADOUT after full toggle: ", active_skills)
+	_on_toggle_skill("skill_lance")     # 卸下
+	_on_toggle_skill("skill_tesla")     # 换上
+	print("LOADOUT after swap: ", active_skills)
+	print("SKILL POWER: %.2f" % _skill_power())
 
 
 func _protocol_test() -> void:
