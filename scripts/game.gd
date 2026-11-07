@@ -192,6 +192,8 @@ func _ready() -> void:
 	var sw := _arg_value("--startwave=")
 	if sw != "":
 		wave = maxi(int(sw) - 1, 0)
+	if _has_arg("--clearfx"):
+		_clearfx_test()
 	if _has_arg("--drafttest"):
 		_draft_test()
 	if _has_arg("--bench"):
@@ -995,8 +997,7 @@ func _check_wave_clear() -> void:
 	if perfect:
 		text = "PERFECT WAVE\n+%d" % bonus
 	announce(text, Color(1.4, 2.6, 0.9), 0.9)
-	Fx.ring(self, ARENA.get_center(), Color(0.8, 2.2, 2.6), 560.0, 0.75, 12, 0.8)
-	Fx.starburst(self, ARENA.get_center(), Color(0.8, 2.2, 2.6), 20, 560.0, 0.7)
+	_clear_sequence()
 	Fx.shockwave(self, ARENA.get_center(), 0.060, 1.10, 0.70)
 	arena_node.add_ripple(ARENA.get_center(), 2.4)
 	flash(0.06, 0.35)
@@ -1008,6 +1009,17 @@ func _check_wave_clear() -> void:
 	await get_tree().create_timer(1.4, true, false, true).timeout
 	if state == "clear":
 		_show_upgrade_draft()
+
+
+func _clear_sequence() -> void:
+	# 清场结算的几何序列：6 边 → 12 边 → 24 边逐层扩散，最后补一圈尖刺
+	var c := ARENA.get_center()
+	Fx.ring(self, c, Color(0.9, 2.4, 2.4), 240.0, 0.50, 6, 2.4)
+	await get_tree().create_timer(0.10, true, false, true).timeout
+	Fx.ring(self, c, Color(1.2, 2.4, 2.0), 430.0, 0.62, 12, 1.6)
+	await get_tree().create_timer(0.10, true, false, true).timeout
+	Fx.ring(self, c, Color(1.4, 2.6, 1.8), 620.0, 0.80, 24, 1.0)
+	Fx.starburst(self, c, Color(1.0, 2.4, 2.4), 24, 620.0, 0.75)
 
 
 func player_hit() -> void:
@@ -1925,6 +1937,13 @@ func _apply_ablation(list: String) -> void:
 			"bullets":
 				if player != null:
 					player.auto_fire = false
+
+
+func _clearfx_test() -> void:
+	await get_tree().create_timer(1.2).timeout
+	_clear_sequence()
+	flash(0.06, 0.35)
+	Fx.shockwave(self, ARENA.get_center(), 0.060, 1.10, 0.70)
 
 
 func _draft_test() -> void:

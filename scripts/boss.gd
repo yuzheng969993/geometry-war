@@ -33,6 +33,9 @@ var sigil: Node2D
 var charge_state := 0
 var charge_t := 0.0
 var charge_dir := Vector2.DOWN
+var wall_state := 0
+var wall_t := 0.0
+var wall_gap := 4
 
 
 func setup(p: Node2D, g: Node, n: int) -> void:
@@ -112,6 +115,7 @@ func _physics_process(delta: float) -> void:
 	if charge_state == 1:
 		# 蓄力：原地抖动并锁定方向，给玩家 0.65 秒反应时间
 		charge_t -= delta
+		queue_redraw()
 		modulate = Color(1.5, 1.5, 1.5) if fmod(t, 0.12) < 0.06 else Color.WHITE
 		body.rotation += delta * 4.0
 		if charge_t <= 0.0:
@@ -119,6 +123,14 @@ func _physics_process(delta: float) -> void:
 			charge_t = 0.42
 			modulate = Color.WHITE
 		return
+	if wall_state == 1:
+		wall_t -= delta
+		queue_redraw()
+		if wall_t <= 0.0:
+			wall_state = 0
+			_wall_fire()
+		return
+
 	if charge_state == 2:
 		# 冲锋：高速突进，撞到玩家造成伤害
 		charge_t -= delta
@@ -145,6 +157,8 @@ func _physics_process(delta: float) -> void:
 		var pick := randi() % 5
 		if "--bosswall" in OS.get_cmdline_user_args():
 			pick = 3
+		elif "--bosscharge" in OS.get_cmdline_user_args():
+			pick = 2
 		match pick:
 			0:
 				_radial()
@@ -174,6 +188,24 @@ func _physics_process(delta: float) -> void:
 			game.spawn_enemy_bullet(position, Vector2.RIGHT.rotated(spiral_angle + PI), 235.0)
 
 
+func _draw() -> void:
+	# 冲锋预警：一条指向冲锋方向的粗线 + 终点圆
+	if charge_state == 1:
+		var k := 1.0 - charge_t / 0.65
+		var d := charge_dir * 640.0
+		draw_line(Vector2.ZERO, d, Color(color.r, color.g, color.b, 0.20 + 0.35 * k), 4.0, true)
+		draw_circle(d, 10.0 + 6.0 * k, Color(color.r, color.g, color.b, 0.25 + 0.45 * k))
+	# 弹幕墙预警：每一列亮一根竖条，缺口处留空
+	if wall_state == 1:
+		var k2 := 1.0 - wall_t / 0.55
+		for i in 9:
+			if i == wall_gap or i == wall_gap + 1:
+				continue
+			var lx := (80.0 + 140.0 * float(i)) - position.x
+			draw_rect(Rect2(lx - 5.0, 8.0, 10.0, 70.0 + 70.0 * k2),
+					Color(color.r, color.g, color.b, 0.18 + 0.42 * k2), true)
+
+
 func _start_charge() -> void:
 	if target == null or not is_instance_valid(target):
 		return
@@ -188,19 +220,25 @@ func _start_charge() -> void:
 
 
 func _wall() -> void:
-	# 横向弹幕墙，留一个 2 列宽的缺口，逼玩家横向走位到缺口
-	var cols := 9
-	var gap := 1 + randi() % (cols - 3)
+	# 先亮 0.55 秒的列预警，再真正生成弹幕墙
+	wall_gap = 1 + randi() % 6
+	wall_state = 1
+	wall_t = 0.55
 	if "--bosslog" in OS.get_cmdline_user_args():
-		print("BOSS WALL gap=%d" % gap)
+		print("BOSS WALL WARN gap=%d" % wall_gap)
+	Sfx.play("laser")
+
+
+func _wall_fire() -> void:
+	var cols := 9
 	for i in cols:
-		if i == gap or i == gap + 1:
+		if i == wall_gap or i == wall_gap + 1:
 			continue
 		var x := 80.0 + 140.0 * float(i)
 		game.spawn_enemy_bullet(Vector2(x, position.y + 30.0),
 				Vector2.DOWN.rotated(randf_range(-0.05, 0.05)), 210.0)
 	Fx.ring(game, position, color, radius * 1.6, 0.42, 6, 2.0)
-	Sfx.play("laser")
+	queue_redraw()
 
 
 func _radial() -> void:
