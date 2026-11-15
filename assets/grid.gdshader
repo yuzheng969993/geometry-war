@@ -1,16 +1,58 @@
 shader_type canvas_item;
 
-// 漂移网格 + 扫描光带 + 冲击涟漪，全部在 GPU 上计算。
-// 逐帧只更新 uniform，不再每帧重建几何体。
+// Quiet Neon arena floor — VISUAL V4 polish pass.
+// One full-screen pass: navy gradient, 40px fine grid + 160px coarse grid,
+// a large off-center cool light pool, a slow diagonal luminance sweep,
+// luminance-only ripples, a 1px inner frame and four thin corner brackets.
+// No HDR, no saturated cyan grid; the background stays the darkest layer.
+// Uniform names are unchanged, so scripts/arena.gd keeps driving them.
+// Only uniforms are updated per frame; no per-frame geometry is rebuilt.
 
 uniform float time = 0.0;
 uniform float heat = 0.0;
 uniform vec2 arena_size = vec2(1280.0, 720.0);
 uniform float step_px = 40.0;
-// 每条涟漪：xy = 位置，z = 归一化年龄 0~1（<0 表示空槽），w = 强度
+// Each ripple: xy = position, z = normalized age 0..1 (<0 = empty slot), w = strength
 uniform vec4 ripples[10];
 
 const vec2 CENTER = vec2(640.0, 360.0);
+
+// —— Surface colors ——
+// —— V7 Cyberpunk：钢蓝工程网格 → 品红/青双色全息网格 ——
+// 底色仍是最暗层（不抢主体），网格线转为冷青全息格，
+// 粗网格掺入品红，让它读作"投影出来的战斗场地"而不是"CAD 图纸"。
+const vec3 BG_CENTER = vec3(0.040, 0.055, 0.115);    // 中心深蓝（略偏紫）
+const vec3 BG_EDGE = vec3(0.016, 0.020, 0.045);      // 角落更暗、偏紫
+const vec3 GRID_DIM = vec3(0.105, 0.300, 0.420);     // 细线：冷青全息
+const vec3 GRID_MAJOR = vec3(0.190, 0.480, 0.620);   // 每 4 条：更亮的青
+const vec3 GRID_COARSE = vec3(0.420, 0.130, 0.380);  // 粗网格：品红（赛博朋克标志）
+const vec3 LIGHT_COOL = vec3(0.030, 0.048, 0.095);   // 场地光池（偏紫蓝）
+const vec3 RUST = vec3(0.520, 0.120, 0.300);         // 升温：品红而非锈橙
+const vec3 BORDER_COL = vec3(0.230, 0.620, 0.760);   // 边框：青
+const vec3 BORDER_RUST = vec3(0.620, 0.170, 0.420);
+const vec3 BRACKET_COL = vec3(0.330, 0.820, 0.940);  // 四角括号：亮青
+
+// —— Layout / levels ——
+const float GRID_ALPHA = 0.30;          // V7：全息网格要比 V3 更可见
+const float GRID_MAJOR_ALPHA = 0.40;    // V7：主刻度线提亮
+const float COARSE_STEP = 160.0;        // second layer = 4x fine spacing
+const float COARSE_ALPHA = 0.16;        // V7：品红粗网格参与结构感
+const float BORDER_ALPHA = 0.44;
+const float BORDER_INSET = 4.0;
+const float BRACKET_ALPHA = 0.62;
+const float BRACKET_INSET = 10.0;
+const float BRACKET_ARM = 76.0;         // within 60..90
+const float SWEEP_PERIOD = 10.0;        // seconds per diagonal pass
+const float SWEEP_LIFT = 0.050;         // V7：扫描带更明显（全息投影感）
+const float RIPPLE_LIFT = 0.035;        // V7：涟漪更亮
+const float RIPPLE_RADIUS = 230.0;
+
+// Very low amplitude noise used to break up 8-bit banding in the dark gradients.
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
 
 vec2 warp(vec2 p) {
 	vec2 w = p;
@@ -24,66 +66,125 @@ vec2 warp(vec2 p) {
 		if (dist < 0.5) {
 			continue;
 		}
-		// 水面式同心波：只有波前附近一圈被推挤，不再整屏拉弯网格
-		float radius = r.z * 265.0;
-		float band = exp(-pow((dist - radius) / 26.0, 2.0));
+		// Water-like concentric wave: only the wavefront moves the surface.
+		float radius = r.z * RIPPLE_RADIUS;
+		float k = (dist - radius) / 30.0;
+		float band = exp(-k * k);
 		float decay = 1.0 - r.z;
-		float wave = sin((dist - radius) / 24.0 * 6.2831853);
+		float wave = sin((dist - radius) / 26.0 * 6.2831853);
 		vec2 n = d / dist;
-		w += n * wave * band * r.w * decay * 7.5;
-		// 命中点轻微内凹，让"砸下去"的感觉还在
-		float sink = exp(-(dist * dist) / (2.0 * 58.0 * 58.0)) * decay * r.w;
-		w -= n * sink * 5.5;
+		w += n * wave * band * r.w * decay * 4.5;
+		// Slight inward sink at the impact point keeps the hit weight.
+		float sink = exp(-(dist * dist) / (2.0 * 60.0 * 60.0)) * decay * r.w;
+		w -= n * sink * 3.0;
 	}
 	return w;
 }
 
-// 单轴线遮罩：coord 为世界坐标，center 为该轴的画面中心
-vec4 axis_color(float coord, float center, float scan, float pulse) {
-	float g = coord / step_px;
-	float cell = round(g);
-	float dist = abs(g - cell) * step_px;
-	float half_width = 0.6;
-	float fw = max(fwidth(coord) * 0.7, 0.001);
-	float mask = 1.0 - smoothstep(half_width - fw, half_width + fw, dist);
-	if (mask <= 0.001) {
-		return vec4(0.0);
+// Luminance-only ripple wavefront: a soft light ring, never a hue shift.
+float ripple_glow(vec2 p) {
+	float sum = 0.0;
+	for (int i = 0; i < 10; i++) {
+		vec4 r = ripples[i];
+		if (r.z < 0.0 || r.z >= 1.0) {
+			continue;
+		}
+		float radius = r.z * RIPPLE_RADIUS;
+		float dist = length(p - r.xy);
+		float k = (dist - radius) / 34.0;
+		sum += exp(-k * k) * (1.0 - r.z) * r.w;
 	}
-	float bright = mod(cell, 4.0) < 0.5 ? 1.0 : 0.0;
-	vec3 c = mix(vec3(0.07, 0.22, 0.40), vec3(0.10, 0.42, 0.72), bright);
-	float a = mix(0.52, 0.66, bright);
-	float d = abs(coord - center);
-	float boost = exp(-pow((d - scan) / 110.0, 2.0));
-	c += vec3(0.10, 0.55, 0.90) * boost;
-	a += 0.15 * boost;
-	c = mix(c, vec3(0.55, 0.14, 0.08), heat * 0.75);
-	a += 0.05 * pulse;
-	return vec4(c, a * mask);
+	return clamp(sum, 0.0, 1.0);
+}
+
+// 1px anti-aliased axis-aligned grid mask.
+// coord = world coordinate, cell = spacing in px, half_width = half line width.
+float grid_mask(float coord, float cell, float half_width) {
+	float g = coord / cell;
+	float dist = abs(g - round(g)) * cell;
+	float fw = max(fwidth(coord) * 0.7, 0.001);
+	return 1.0 - smoothstep(half_width - fw, half_width + fw, dist);
+}
+
+// Four thin L-shaped brackets, mirrored into the nearest corner.
+float bracket_mask(vec2 p, float inset, float arm, float fw) {
+	vec2 q = min(p, arena_size - p);
+	float along_x = smoothstep(inset - fw, inset + fw, q.x)
+			* (1.0 - smoothstep(inset + arm - fw, inset + arm + fw, q.x));
+	float along_y = smoothstep(inset - fw, inset + fw, q.y)
+			* (1.0 - smoothstep(inset + arm - fw, inset + arm + fw, q.y));
+	float horizontal_arm = along_x
+			* (1.0 - smoothstep(0.5 - fw, 0.5 + fw, abs(q.y - inset)));
+	float vertical_arm = along_y
+			* (1.0 - smoothstep(0.5 - fw, 0.5 + fw, abs(q.x - inset)));
+	return max(horizontal_arm, vertical_arm);
 }
 
 void fragment() {
 	vec2 p = UV * arena_size;
 	vec2 w = warp(p);
 
-	float drift = mod(time * 20.0, step_px);
-	float scan = mod(time * 210.0, 1050.0);
-	float pulse = 0.5 + 0.5 * sin(time * 0.9);
+	// 1) Opaque backing: center #0B1120, corners #05080F.
+	vec2 cuv = (UV - vec2(0.5)) * arena_size;
+	float max_d = max(length(arena_size * 0.5), 1.0);
+	float rr = clamp(length(cuv) / max_d, 0.0, 1.0);
+	float grad = smoothstep(0.0, 1.0, pow(rr, 1.35));
+	vec3 col = mix(BG_CENTER, BG_EDGE, grad);
 
-	vec2 g = w - vec2(drift);
-	vec4 cx = axis_color(g.x + drift, CENTER.x, scan, pulse);
-	vec4 cy = axis_color(g.y + drift, CENTER.y, scan, pulse);
-	vec4 line = cx + cy * (1.0 - cx.a);
+	// 2) Arena light: a large, very dim cool pool slightly above center.
+	//    Gives the frame a light source without lifting the whole field.
+	vec2 lp = (p - vec2(CENTER.x, CENTER.y - 64.0)) / vec2(610.0, 390.0);
+	float pool = exp(-dot(lp, lp) * 1.45);
+	col += LIGHT_COOL * pool;
 
-	// 边框：距边缘 2px 处画 2.5px 宽的描边
-	vec2 edge = min(w, arena_size - w);
+	// 3) Fine 40px grid: every 4th line is one step brighter.
+	float fine_x = grid_mask(w.x, step_px, 0.5);
+	float fine_y = grid_mask(w.y, step_px, 0.5);
+	float major_x = mod(round(w.x / step_px), 4.0) < 0.5 ? 1.0 : 0.0;
+	float major_y = mod(round(w.y / step_px), 4.0) < 0.5 ? 1.0 : 0.0;
+	vec3 fine_cx = mix(GRID_DIM, GRID_MAJOR, major_x);
+	vec3 fine_cy = mix(GRID_DIM, GRID_MAJOR, major_y);
+	float fine_ax = mix(GRID_ALPHA, GRID_MAJOR_ALPHA, major_x);
+	float fine_ay = mix(GRID_ALPHA, GRID_MAJOR_ALPHA, major_y);
+	fine_cx = mix(fine_cx, RUST, heat * 0.45);
+	fine_cy = mix(fine_cy, RUST, heat * 0.45);
+	col = mix(col, fine_cx, fine_ax * fine_x);
+	col = mix(col, fine_cy, fine_ay * fine_y);
+
+	// 4) Coarse 160px grid: a second, much larger layer for depth.
+	//    Same center alignment, very low alpha, slightly cooler than the fine grid.
+	vec3 coarse_col = mix(GRID_COARSE, RUST, heat * 0.30);
+	float coarse_x = grid_mask(w.x, COARSE_STEP, 0.5);
+	float coarse_y = grid_mask(w.y, COARSE_STEP, 0.5);
+	col = mix(col, coarse_col, COARSE_ALPHA * coarse_x);
+	col = mix(col, coarse_col, COARSE_ALPHA * coarse_y);
+
+	// 5) Ripple wavefronts: luminance-only lift over the water.
+	col += vec3(RIPPLE_LIFT) * ripple_glow(p);
+
+	// 6) Slow diagonal sweep. Adds equal RGB, i.e. luminance only, <= 0.028.
+	float phase = mod(time, SWEEP_PERIOD) / SWEEP_PERIOD;
+	float band_pos = mix(-0.25, 1.25, phase);
+	float diag = (p.x * 0.60 + p.y * 0.80)
+			/ (arena_size.x * 0.60 + arena_size.y * 0.80);
+	float sk = (diag - band_pos) / 0.10;
+	col += vec3(SWEEP_LIFT * exp(-sk * sk));
+
+	// 7) 1px inner frame, straight and independent of ripple warp.
+	vec2 edge = min(p, arena_size - p);
 	float e = min(edge.x, edge.y);
-	float bw = max(fwidth(e) * 0.7, 0.001);
-	float bmask = 1.0 - smoothstep(1.25 - bw, 1.25 + bw, abs(e - 2.0));
-	vec4 border = vec4(mix(vec3(0.25, 1.30, 2.00), vec3(2.20, 0.45, 0.25), heat),
-			mix(0.50 + 0.25 * pulse, 0.60, heat));
-	vec4 col = line + border * bmask * (1.0 - line.a);
-	if (col.a < 0.002) {
-		discard;
-	}
-	COLOR = col;
+	float bfw = max(fwidth(e) * 0.7, 0.001);
+	float border = 1.0 - smoothstep(0.5 - bfw, 0.5 + bfw, abs(e - BORDER_INSET));
+	vec3 bc = mix(BORDER_COL, BORDER_RUST, heat * 0.50);
+	col = mix(col, bc, border * BORDER_ALPHA);
+
+	// 8) Four 1px corner brackets — static camera-frame composition.
+	float qfw = max(max(fwidth(p.x), fwidth(p.y)) * 0.7, 0.001);
+	float bracket = bracket_mask(p, BRACKET_INSET, BRACKET_ARM, qfw);
+	col = mix(col, BRACKET_COL, bracket * BRACKET_ALPHA);
+
+	// 9) 1/255 dither to break banding in the wide dark gradients.
+	col += (hash12(FRAGCOORD.xy) - 0.5) * (1.0 / 255.0);
+
+	COLOR = vec4(col, 1.0);
 }

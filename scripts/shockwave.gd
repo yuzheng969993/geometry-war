@@ -17,12 +17,12 @@ func setup(world_pos: Vector2, strength: float, radius_uv: float, duration: floa
 	max_radius = radius_uv
 	dur = duration
 	position = Vector2.ZERO
-	size = Vector2(1280.0, 720.0)
+	size = Vector2(720.0, 1280.0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 1
 	mat = ShaderMaterial.new()
 	mat.shader = SHADER
-	mat.set_shader_parameter("center", Vector2(world_pos.x / 1280.0, world_pos.y / 720.0))
+	mat.set_shader_parameter("center", Vector2(world_pos.x / 720.0, world_pos.y / 1280.0))
 	mat.set_shader_parameter("radius", 0.0)
 	mat.set_shader_parameter("strength", strength)
 	material = mat

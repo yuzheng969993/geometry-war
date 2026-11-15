@@ -5,6 +5,7 @@ extends Node2D
 
 const GameScript := preload("res://scripts/game.gd")
 const BossScript := preload("res://scripts/boss.gd")
+const Fx := preload("res://scripts/fx.gd")
 
 var game: GameScript
 var target: Node2D = null
@@ -19,7 +20,7 @@ var dmg := 8
 var velocity := Vector2.ZERO
 var speed := 560.0
 var life := 2.4
-var color := Color(2.6, 1.0, 1.5)
+var color := Palette.AMBER_SOFT
 
 
 func setup(g: GameScript, from: Vector2, tgt: Node, damage: int) -> void:
@@ -55,18 +56,48 @@ func _target_alive() -> bool:
 
 
 func _ready() -> void:
+	var body_pts := PackedVector2Array([
+		Vector2(8.0, 0.0), Vector2(-4.0, 3.2), Vector2(-2.0, 0.0), Vector2(-4.0, -3.2),
+	])
+
+	# 外层柔光：导弹本体的一层深度
+	var halo := Line2D.new()
+	halo.points = body_pts
+	halo.closed = true
+	halo.width = 3.4
+	halo.default_color = Palette.alpha(color, 0.16)
+	halo.antialiased = true
+	halo.z_index = -1
+	add_child(halo)
+
 	var trail := Line2D.new()
 	trail.points = PackedVector2Array([Vector2(-10.0, 0.0), Vector2(6.0, 0.0)])
 	trail.width = 3.2
-	trail.default_color = color
+	trail.default_color = Palette.alpha(color, 0.90)
 	trail.antialiased = true
 	add_child(trail)
 	var core := Polygon2D.new()
-	core.polygon = PackedVector2Array([
-		Vector2(8.0, 0.0), Vector2(-4.0, 3.2), Vector2(-2.0, 0.0), Vector2(-4.0, -3.2),
-	])
-	core.color = Color(1.6, 1.3, 1.5)
+	core.polygon = body_pts
+	core.color = Palette.AMBER
 	add_child(core)
+
+	# Small additive exhaust motes; local_coords=false so the trail stays behind.
+	var exhaust := CPUParticles2D.new()
+	exhaust.position = Vector2(-5.0, 0.0)
+	exhaust.amount = 10
+	exhaust.lifetime = 0.28
+	exhaust.local_coords = false
+	exhaust.direction = Vector2.LEFT
+	exhaust.spread = 24.0
+	exhaust.gravity = Vector2.ZERO
+	exhaust.initial_velocity_min = 12.0
+	exhaust.initial_velocity_max = 46.0
+	exhaust.scale_amount_min = 0.035
+	exhaust.scale_amount_max = 0.085
+	exhaust.color = Palette.alpha(Palette.AMBER_SOFT, 0.48)
+	exhaust.texture = Fx.dot_texture()
+	exhaust.z_index = -2
+	add_child(exhaust)
 
 
 func _process(delta: float) -> void:

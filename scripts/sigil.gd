@@ -3,7 +3,7 @@ extends Node2D
 # BOSS 脚下的法阵：双环 + 旋转六边形 + 刻度线，颜色随阶段变化。
 
 var radius := 90.0
-var color := Color(2.6, 0.7, 0.45)
+var color := Palette.AMBER_DIM
 var t := 0.0
 var tick := 0
 

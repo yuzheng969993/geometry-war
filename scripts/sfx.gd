@@ -5,6 +5,7 @@ extends Node
 
 const RATE := 22050
 const VOICES := 16
+const SoundLib := preload("res://scripts/library/sound_library.gd")
 
 var _players: Array[AudioStreamPlayer] = []
 var _streams: Dictionary = {}
@@ -34,6 +35,13 @@ func _ready() -> void:
 	_streams["missile"] = _tone(980.0, 320.0, 0.13, 0.15, 0.35)
 	_streams["mine"] = _tone(200.0, 110.0, 0.09, 0.15, 0.55)
 	_streams["well"] = _tone(85.0, 340.0, 0.36, 0.16, 0.22)
+	# 技能差异化 cue（playtest #8）：由 SoundLibrary 合成，与画廊同源。
+	# LIBRARY V1：新增/更戏剧化的 cue 直接由 SoundLibrary 实时合成，
+	# 复用 Sfx 的 16 声部池，画廊和游戏听到的是同一份合成器代码。
+	for id in ["sk_lance", "sk_nova", "sk_tesla", "sk_missile", "sk_mine",
+			"sk_dash", "sk_flame", "sk_chrono", "ui_move", "ui_confirm",
+			"ui_back", "boss_phase", "last_stand"]:
+		_streams[id] = SoundLib.render(id)
 	_ready_music()
 
 

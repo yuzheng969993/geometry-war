@@ -4,11 +4,17 @@ extends Node2D
 # 默认走 GPU（assets/grid.gdshader，单次全屏绘制）；
 # 加 --arena-cpu 可切回旧的逐帧 polyline 版本做对照。
 
-const W := 1280.0
-const H := 720.0
+const W := 720.0
+const H := 1280.0
 const STEP := 40.0
-const CENTER := Vector2(640.0, 360.0)
+const CENTER := Vector2(360.0, 640.0)
 const MAX_RIPPLE := 10
+# shader 现在输出不透明底衬；再垫一层比舞台每边大 60px 的深蓝，
+# 镜头抖动（offset 最大 ~11px）时不会在舞台外露出项目 clear color。
+const EDGE_PAD := 60.0
+const BG_EDGE := Color(0.018, 0.028, 0.052)   # 与 shader 的 BG_EDGE 对角部色
+const BG_MID := Color(0.031, 0.047, 0.089)    # 中心/角落的中间调近似
+const MaterialLib := preload("res://scripts/library/material_library.gd")
 
 var t := 0.0
 var redraw_tick := 0
@@ -43,11 +49,17 @@ func _ready() -> void:
 		ripple_buf[i] = Vector4(0.0, 0.0, -1.0, 0.0)
 	if cpu_mode:
 		return
+	var backdrop := ColorRect.new()
+	backdrop.position = Vector2(-EDGE_PAD, -EDGE_PAD)
+	backdrop.size = Vector2(W + EDGE_PAD * 2.0, H + EDGE_PAD * 2.0)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.color = BG_EDGE
+	add_child(backdrop)
 	rect = ColorRect.new()
 	rect.size = Vector2(W, H)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mat = ShaderMaterial.new()
-	mat.shader = load("res://assets/grid.gdshader")
+	# LIBRARY V1：网格材质由 MaterialLibrary 统一供应，游戏和画廊同源。
+	mat = MaterialLib.grid_material()
 	mat.set_shader_parameter("arena_size", Vector2(W, H))
 	mat.set_shader_parameter("step_px", STEP)
 	mat.set_shader_parameter("time", 0.0)
@@ -97,6 +109,10 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if not cpu_mode:
 		return
+	# CPU 回退的底色近似：舞台外用 shader 的角落色，舞台内用中间调。
+	draw_rect(Rect2(-EDGE_PAD, -EDGE_PAD, W + EDGE_PAD * 2.0, H + EDGE_PAD * 2.0),
+			BG_EDGE)
+	draw_rect(Rect2(0.0, 0.0, W, H), BG_MID)
 	var drift := fmod(t * 20.0, STEP)
 	var scan := fmod(t * 210.0, 1050.0)
 	var pulse := 0.5 + 0.5 * sin(t * 0.9)
@@ -122,23 +138,24 @@ func _draw() -> void:
 		y2 += STEP
 
 
+	var border_alpha := 0.35 + 0.02 * pulse
 	draw_rect(Rect2(2.0, 2.0, W - 4.0, H - 4.0),
-			Color(0.25, 1.30, 2.00, 0.50 + 0.25 * pulse).lerp(
-					Color(2.20, 0.45, 0.25, 0.60), heat), false, 2.5)
+			Color(0.12, 0.26, 0.34, border_alpha).lerp(
+					Color(0.22, 0.11, 0.07, border_alpha), heat * 0.55), false, 2.5)
 
 
 func _line_color(coord: float, scan: float, pulse: float, vertical: bool) -> Color:
 	var drift := fmod(t * 20.0, STEP)
 	var idx := int(round((coord - drift) / STEP))
-	var c := Color(0.07, 0.22, 0.40, 0.52)
+	var c := Color(0.068, 0.122, 0.208, 0.26)
 	if idx % 4 == 0:
-		c = Color(0.10, 0.42, 0.72, 0.66)
+		c = Color(0.094, 0.162, 0.258, 0.36)
 	var d := absf(coord - (CENTER.x if vertical else CENTER.y))
-	var boost := exp(-pow((d - scan) / 110.0, 2.0))
-	var col := Color(c.r + 0.10 * boost, c.g + 0.55 * boost, c.b + 0.90 * boost,
-			c.a + 0.15 * boost)
-	col = col.lerp(Color(0.55, 0.14, 0.08, col.a), heat * 0.75)
-	col.a += 0.05 * pulse
+	var boost := exp(-pow((d - scan) / 120.0, 2.0))
+	var col := Color(c.r + 0.012 * boost, c.g + 0.024 * boost, c.b + 0.040 * boost,
+			c.a + 0.04 * boost)
+	col = col.lerp(Color(0.24, 0.11, 0.06, col.a), heat * 0.6)
+	col.a += 0.02 * pulse
 	return col
 
 
@@ -153,12 +170,12 @@ func _warp(p: Vector2) -> Vector2:
 		var dist := d.length()
 		if dist < 0.5:
 			continue
-		var radius := age * 265.0
-		var band := exp(-pow((dist - radius) / 26.0, 2.0))
+		var radius := age * 230.0
+		var band := exp(-pow((dist - radius) / 30.0, 2.0))
 		var decay := 1.0 - age
-		var wave := sin((dist - radius) / 24.0 * TAU)
+		var wave := sin((dist - radius) / 26.0 * TAU)
 		var n := d / dist
-		off += n * wave * band * strength * decay * 7.5
-		var sink := exp(-(dist * dist) / (2.0 * 58.0 * 58.0)) * decay * strength
-		off -= n * sink * 5.5
+		off += n * wave * band * strength * decay * 4.5
+		var sink := exp(-(dist * dist) / (2.0 * 60.0 * 60.0)) * decay * strength
+		off -= n * sink * 3.0
 	return p + off

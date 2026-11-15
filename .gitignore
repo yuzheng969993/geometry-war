@@ -2,3 +2,10 @@
 *.tmp
 _shot.png
 _metrics/
+build/
+# AI 生图原图不入库（成品在 assets/art/bg|ui|decal，见 assets/art/README.md）
+assets/art/raw/
+# AI 工具本地配置与 Python 缓存
+.claude/
+__pycache__/
+*.pyc

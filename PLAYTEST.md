@@ -1434,3 +1434,287 @@ GLASS ENGINE / DROUGHT / ELITE HUNT。
 ### 其它
 - `--affixlog` 可打印 `AFFIX volatile (ELITE HUNT)` 验证联动；
 - `--prototest=<id>` 可强制应用指定协议做回归。
+
+---
+
+## 迭代 68 · 2026-11-12：VISUAL V3「Quiet Neon」视觉收敛
+
+目标：解决"画面扎眼"——旧版每个元素都是不同高饱和 HDR 色，泛光把整屏推白。
+本轮只改视觉，不改玩法/数值/输入。
+
+### 统一色板（scripts/palette.gd）
+- 全屏 3 色相：cyan（我方）/ 低饱和紫灰（敌方）/ amber（奖励与警告）；
+  red 只给会伤害玩家的东西，mint 只给回血/加命。
+- 敌人 10 种造型改为固定紫灰色阶（OpenDesign 参考稿的 `#6E6B84` / `#9A95B8` 族），
+  精英不再整体换色，只加低 alpha 的 amber 外环；bomber 用闷危险玫瑰。
+- 玩家子弹 `BULLET`（白青）、穿透弹 `BULLET_HOT`；敌弹统一 `RED`；
+  拾取/得分 amber，技能 violet。
+- 背景：深海军蓝不透明底 + 低 alpha 钢蓝网格 + 冷色扫描带 + 亮度为主涟漪；
+  暗角改为近黑海军蓝，加 1.2% 颗粒消色带。
+- Bloom：intensity 0.38→0.20、strength 0.72→0.55、threshold 1.15→1.28，
+  并启用 Filmic tonemap；普通敌人与网格保持 matte。
+
+### 特效预算（fx.gd + 各 FX 节点）
+- 所有 FX 入口 `_calm()` 压峰值 ≤1.7；粒子默认 20→13，内部再 ×0.62~0.68；
+- ring/bolt/crack/shatter/debris 并发与每秒预算收紧；glitch 幅度/时长减半；
+  shockwave 波峰更窄、加色带上限 0.55；自爆/精英击杀冲击波改为局部，不再全屏。
+- 精英/普通击杀不再叠全屏白闪；`flash()` 全屏闪白腰斩并改冷白。
+
+### HUD / 菜单
+- HUD：SCORE amber、WAVE 近白、MULTIPLIER cyan（高倍率 amber/red），描边 4→3；
+- 标题、三选一、协议卡、暂停菜单统一深蓝面板 + 1px 弱边框，强调色只出现在标题/边框；
+- 标题点阵 34→20、alpha 减半，标题文字改暖白 LDR；reticle 细线 cyan + amber 锁定括号。
+
+### OpenDesign 参考
+- 用 OpenDesign 本地 design system `mission-control` 生成风格稿
+  `GEOMETRY WAR — Visual System 01`（`index.html`，截图 `_metrics/opendesign-style-guide.png`），
+  本轮敌人去饱和、HUD score 改 amber、卡片 surface 层次即按该稿落地。
+
+### 验证
+- Godot 4.7.2 编译/运行无脚本错误；`--headless --quit-after` 通过。
+- 截图：`_metrics/v3g-wave1.png`、`v3g-wave8.png`、`v3f-boss.png`、`v3c-title.png`、`v3c-protocol.png`。
+- 第 21 波满配 `--perf`：avg 15.5ms（vsync 60fps）、over33 0.1%；视觉改动未引入掉帧。
+
+---
+
+## 迭代 69 · 2026-11-12：VISUAL V4「Refined Neon」
+
+V3 治好了"刺眼"，但画面偏平、像线框原型。V4 不再继续降饱和，而是补回层次、字体、
+HUD 结构与克制的辉光。
+
+### 字体 / HUD
+- 新增 `scripts/ui_theme.gd`：Bahnschrift（标签/标题）+ Cascadia Mono / Consolas（数字），
+  统一 1~2px 字距，找不到系统字体时自动回退。
+- HUD 改为 caption + data 双层：SCORE（amber）/ WAVE（白）/ MULTIPLIER + 进度条（cyan）；
+  上下 1px rail + 极淡 scrim；BOSS 血条改为 500px 分段细条（10% 刻度）。
+- 标题页：几何徽记 + 双列 BEST SCORE/WAVE + 细线扫描 + 24px 取景框；三选一/协议卡：
+  PANEL 渐变、1px 描边、顶部强调线、入场/悬停动画；暂停面板提亮。
+- 小字全部 LDR，避免 11~14px 文本被 bloom 糊成毛边。
+
+### 机体 / 敌人 / 子弹
+- 玩家：三层轮廓（外柔光/主 cyan/白青内芯）+ 双喷口火焰 + 横向移动倾斜 + 三层护盾环；
+  去掉黑色大圆盘，改为低 alpha 椭圆阴影。
+- 敌人：暗填充 + 外晕 + 主轮廓 + 内构 + 核心点；精英改为分段琥珀虚线环；
+  受击 scale pop + 白点，死亡加 0.04s 白色边缘帧。
+- BOSS：暗紫填充 + 7px 外晕 + 反向旋转内环 + 红白核心。
+- 子弹/拾取：白青亮头 + 锥形尾迹；敌弹红菱 + 白红核心；拾取外圈/内菱/浮动。
+- 密度 LOD：>28 敌人时隐藏内构/外晕/尾迹/精英虚线环，保留主轮廓/填充/护盾。
+
+### 环境 / 特效
+- 网格：40px 细网格 + 160px 粗网格 + 中心光池 + 10s 对角扫描 + 四角 76px 括号；
+  暗角加蓝青边缘和 <=1.5% 颗粒。
+- 新增 `Fx.impact()`：白热中心 + 3~5 根短火花 + 4 边细环，替代每发命中的 burst+ring。
+- 大半径 ring 按 `clamp(240/radius, 0.35, 1.0)` 衰减；清波/LastStand/EliteSurge 的大环缩小；
+  BOSS 血条/受击闪白保持克制。
+- `project.godot` 开启 2D MSAA 4x（`anti_aliasing/quality/msaa_2d=2`）；
+  bloom 0.26 / strength 0.60 / threshold 1.24 + Filmic tonemap。
+
+### 验证
+- headless 编译/运行通过；1600x900 截图：
+  `_metrics/v5-title.png`、`v5-wave8.png`、`v5-wave21.png`、`v5-boss.png`、
+  `v4h-cards.png`、`v4h-protocol.png`、`v4h-pause.png`、`v4g-wave8.png`。
+- 第 21 波满配 `--perf`：avg 16.6ms（vsync 60fps）、over33 0.0%、bad=0。
+- OpenDesign 风格稿 `_metrics/opendesign-style-guide.png` 作为 HUD/色板参照。
+
+---
+
+## 迭代 70 · 2026-11-12：LIBRARY V1 程序化资产库 + 实时画廊
+
+把散落在各脚本里的程序化内容收敛成四套可复用库，并做一个实时预览画廊。
+
+### 四个库
+- **ModelLibrary**（`scripts/library/model_library.gd`）：21 个模型，敌人轮廓逐顶点
+  复刻 `enemy.gd`，玩家/拾取/BOSS/子弹/支援实体按当前视觉语言重建；支持 static 与
+  animated 两种构建，节点数 <=10。
+- **MaterialLibrary**（`material_library.gd`）：12 个 token + 11 个 recipe；
+  line/fill/halo/shield/dash 生成器 + grid/vignette/glitch/shockwave ShaderMaterial +
+  1px panel style + 自绘 preview。
+- **EffectLibrary**（`effect_library.gd`）：20 个特效 recipe，全部委托现有 `Fx`，
+  按 BRIGHT 9 / MID 8 / MATTE 3 分级；支持 color/power/dir/radius/sides/count/from/to。
+- **SoundLibrary**（`sound_library.gd`）：15 个 PCM 合成 cue，22050Hz/16-bit mono，
+  正弦/三角/方波/噪声/混合 + 指数扫频 + 包络 + 分层（boss_phase / last_stand），
+  按 id+seed 缓存，附 waveform() 给画廊画波形。
+
+### 实时画廊
+- 场景 `scenes/library_gallery.tscn` + `scripts/library_gallery.gd`。
+- 四 tab：MODELS / MATERIALS / EFFECTS / SOUNDS；3 列卡片 + 选中详情 +
+  实时代理预览（SubViewport）+ 架构条 + 页脚。
+- `1-4` 切 tab，方向键翻页，Enter replay/play，点击选中/播放。
+- CLI：`--section=models|materials|effects|sounds`、`--shot=<sec>`。
+
+### 游戏接入（同源）
+- `enemy.gd._shape_points()` → `ModelLibrary.shape_points(kind, radius)`
+- `player.gd` 的 `ship_points` → `ModelLibrary.shape_points("player_ship", 20.0)`
+- `arena.gd` 网格 → `MaterialLibrary.grid_material()`
+- `game.gd` 命中/拾取 → `EffectLibrary.play("impact"/"pickup", ...)`
+- `Sfx` 注册 `SoundLibrary.render()` 的 ui_move/ui_confirm/ui_back/boss_phase/last_stand；
+  BOSS 阶段 / Last Stand 使用新 cue。
+
+### OpenDesign 迭代
+- 项目 `Geometry War Asset Library` 生成 `index.html`（Asset System 浏览页），
+  截图 `_metrics/opendesign-asset-library.png` / `opendesign-asset-materials.png`。
+- 采纳：3 列卡片、预览+spec 行、token 卡、architecture strip、三条 iteration rules。
+
+### 验证
+- 冒烟：MODELS 21/21、MATERIALS 11 tokens=12、EFFECTS 20、SOUNDS 15、LIBRARY_SMOKE_OK。
+- 游戏 headless 编译/运行通过；1600×900 第 8 波截图 `_metrics/v6-integrated-wave8.png`。
+- 画廊四个 tab 截图：`_metrics/v7-gallery-models.png`、`v7-gallery-materials.png`、
+  `v7-gallery-effects.png`、`v7-gallery-sounds.png`；状态行实测 60 FPS。
+
+---
+
+## 迭代 71 · 2026-11-12：VISUAL V5 — Blender 资产线稿 + 特效深打磨
+
+目标从"程序化几何"推进到"资产级轮廓 + 有体积的特效"。
+
+### Blender 资产
+- 新增 `tools/blender/gen_library_assets.py`，用 Blender 4.5.10 headless 生成：
+  `assets/generated/model_edges.json`（12 个模型 / 208 loops / 1645 pts）、
+  `model_library.blend`、两张 2048×1152 星云、备用星场。
+- `AssetGeometry` + `ModelArt` 在运行时重建闭合折线；凸包填充使用顶点色渐变 +
+  内层板，细线主描边 + 低 alpha 柔光。
+- 玩家（40px 半径）、9 种敌人、BOSS 全部切换到 Blender 线稿；BOSS 隐藏代码八边形，
+  保留能量环 / 红核 / 印记作为战斗 telegraph。
+- 死亡碎屑沿 Blender 外轮廓炸开；debris 上限 24 段、shatter 上限 14 段。
+- 画廊 MODELS tab 同步显示线稿，标签从 polygon 改为 line-art / blender。
+
+### 背景 / HUD / 转场
+- `ParallaxBackdrop` 两层加色星云随玩家偏移；新增 14 颗大尺度散景光斑。
+- `HudFrame`：1px 取景框 + 四角括号 + 刻度 + 慢扫描线。
+- `TransitionFx`：scan / iris / glitch 接到标题开始、暂停、选卡、BOSS 入场、Last Stand。
+- 修正 META 选卡出现在标题页之前的问题：标题 → SPACE → scan 转场 → META 选卡 → 开局。
+- 暂停菜单次级文字 TEXT_FAINT → TEXT_DIM，暗幕下可读。
+
+### 特效 V5
+- 新 `Fx.explosion()` 统一死亡/爆炸：软光 flash + 四芒眩光、锥形火花、
+  FastNoiseLite 烟雾、软环贴图 + 折线环、可选 shatter/shards。
+- 软环贴图带半径平方衰减，避免 400px 大环抢焦点。
+- 新 `Fx.muzzle()` 枪口锥形闪光；impact 增加十字眩光和多层软核。
+- 敌弹改成拉长等离子钉；危险区改成灼热地面（断口圆环 + 余烬 + 呼吸核心）。
+- 轨道激光 / 敌方激光加多层宽光晕；导弹加尾焰粒子；拾取物加柔光和环绕光点。
+- 受击边缘红晕 shader（只压外缘 20%），替代整屏红闪。
+- BOSS 阶段 / 自爆雷 / 地雷 / 导弹 / NOVA 接入新爆炸。
+
+### 性能
+- ModelArt 从"每条 loop 一个 Line2D / polyline"改为 **一次 draw_multiline**，
+  draw calls 从 ~2350 降到 ~280（1600×900，35 敌人）。
+- 关键坑：`draw_multiline(antialiased=true)` 在数千段线时触发极慢路径
+  （实测 avg 104ms）；关闭逐线 AA、改用项目 MSAA 4x 后回到 ~24ms。
+- 本机窗口实测受刷新率上限影响，1600×900 与 1280×720 基本同帧；draw call 降幅是有效收益。
+
+### 验证
+- headless 编译/运行通过。
+- 截图：`_metrics/v10-fx-demo.png`、`v10-wave1.png`、`v10-wave8.png`、
+  `v10-boss.png`、`v10-title.png`、`v10-pause.png`、`v10-gallery-models.png`。
+- CLI：`--fxdemo` 三档爆炸并排；`--section=models` 画廊线稿检查。
+
+---
+
+## 迭代 72 · 2026-11-12：V5.1 从线稿到体积
+
+针对"特效看起来像线条画"的反馈，做了一轮体积化修正。
+
+### 机体可读性
+- ModelArt 改为三层：实心机腹（顶点色渐变 + 内层板）、亮/粗外轮廓、细内构线。
+- 外轮廓按 loop 面积选择，避免天线/尖刺被误判为机身。
+- 全机体加柔光 halo + 接触阴影；高密度 LOD 只关 halo/glow，保留内构。
+- 玩家/敌人/BOSS 填充提亮到实色，不再黑块或白线框。
+
+### 特效体积化
+- 新增 `fx_cloud.gd`：噪声 sprite 火球/烟云（additive + alpha 混合两层）。
+- 新增 `fx_plates.gd`：实心装甲碎片；`fx_flare.gd`：软拉伸眩光替代细线星芒。
+- 新增 `fx_ground.gd`：爆炸在网格上的彩色光池。
+- >=140px 环改用软环带，不再叠多边形线；精英/BOSS 死亡移除 hexwave/大折线环。
+- 闪电加 13px 柔鞘；爆炸核心缩小，改由火球云承担体积。
+- Bloom：intensity 0.30 / threshold 1.20，软云也能参与泛光。
+
+### 验证
+- headless 编译/运行通过；`--fxdemo` 三档爆炸截图
+  `_metrics/v19-fx-0.95.png`、`v19-fx-1.15.png`。
+- 战斗截图 `_metrics/v18-wave8-6.0.png`；玩家/敌人实心机体 + 火球 + 实心碎片。
+- 性能：新增 cloud/flare/ground 都受 fx_cloud/fx_flare/fx_ground 预算限制；
+  draw calls 仍保持在 ~300–500 量级。1600×900 / 38–44 敌人：avg 25.4ms、
+  over33 14.2%（本机窗口刷新率上限与集成 GPU 共同限制）。
+
+---
+
+## 迭代 73 · 2026-11-12：VISUAL V6 — 实心机身光照 + 热核心爆炸
+
+针对 V5.1 截图"仍然偏平、像线框"的反馈，这一轮不再加线条，而是补光照与热核心。
+
+### 机身光照（`scripts/model_art.gd`）
+- 填充从 convex hull 改为精确外轮廓；所有面积 ≥ 最大 loop 5% 的闭合 loop
+  都参与填充，机翼/短舱/装甲板不再是裸线。
+- 顶点色对角光（左上受光 / 右下入影），`lift_lo` / `lift_hi` 可按模型配置。
+- 外轮廓改用 `draw_polyline_colors` 按法线着色；移除内偏移亮线，消除"双轮廓重影"。
+- 外轮廓下加 2.6px 深色 AO 带，内层装甲板 0.52 缩放、提亮 1.10。
+- 玩家 / 敌人 / BOSS 分别使用 1.52–0.70、1.34–0.40、1.32–0.50 的明暗范围；
+  `set_color()` 同步刷新轮廓受光色，受击/阶段闪白不再丢失。
+
+### 特效
+- `fx_cloud.gd`：中心 hot core（快速淡出）、additive 烟团 alpha 提到 0.26–0.50、
+  烟层压向 SHADOW、火心向 AMBER 混 32%，读作暖白火焰而不是灰紫雾。
+- `Fx._ember_drift()`：5–18 颗慢速上升暖色余烬；`fx_embers` 预算 6 并发 / 24 每秒。
+- `Fx.explosion()`：power ≥ 1.30 增加 8 边形环，power ≥ 1.65 增加屏幕 shockwave。
+
+### 背景 / 残影
+- 星云缩放 0.70/0.82 → 1.02/1.16，覆盖 1600×900 全窗口，消除左右黑带。
+- 残影 alpha 0.34 → 0.18、寿命 0.34 → 0.22，取消高速移动时的青色蛛网。
+
+### 验证
+- 截图：`_metrics/v20-wave1.png`、`v20-wave8.png`、`v20-boss.png`、
+  `v20-fx-demo.png`、`v20-title.png`、`v20-pause.png`。
+- 性能（1600×900、第 21 波、34 敌人）：稳态 avg 17.7–19.9ms、over33 0–2%，
+  draw calls ~620–670（逐 loop 填充比单凸包多约 200–300 draw calls）。
+
+## 迭代 74 · 2026-11-12：V7 可玩性修正（6 条试玩反馈）
+
+详见 `docs/PLAY_V7.md`。逐条对应：
+
+1. **移动飘逸** — `ACCEL` 3400 → 6200，新增 `DECEL` 9000 与 `STOP_EPS` 18；
+   起停 0.13s → 0.07s，松键不再滑行。
+2. **敌弹不明显** — 尾迹 22 → 34px、弹芯 1.7 → 2.4px、白色外描边 + 6px 红色柔晕、
+   18Hz 呼吸闪烁、`z_index 3`，判定半径 7 → 9.5。
+3. **掉落捡不完** — 新增 `_vacuum_pickups()`：清波时全场掉落 0.18–0.55s 吸附结算，
+   每帧重算落点跟随移动中的玩家，`TWEEN_PAUSE_PROCESS` 保证弹卡后仍吸完。
+4. **中英文混杂** — 新增 `scripts/loc.gd` autoload（约 150 词条），默认中文，
+   标题页 / 暂停菜单 L 键切换并写存档；数据表带 `title_zh` / `desc_zh`；
+   中文下 ≤11px 字号 +1、TEXT_FAINT 提到 TEXT_DIM。
+5. **受击反馈** — 舰体 5 格实体条 + `n / 5`、护盾 3 格 amber 条、
+   `HULL BREACH -1` 提示 + `-1` 浮字 + 数字变红回弹；
+   掉舰体不再播 `death` 音。
+6. **定时奖励看不到** — 每 15s 补给空投（开局 8s 首次）+ 每波保底一个，
+   新增 **随身无人机 / 连锁弹 / 闪电弹** 三种奖励与对应 HUD 统计。
+
+### 验证
+- 截图：`_metrics/v21-title.png`、`v21-title-en.png`、`v21-draft-zh.png`、
+  `v21-pause-zh.png`、`v21-pause-en.png`、`v21-combat-zh.png`、`v21-exe-zh.png`、
+  `v21-exe-en.png`、`v21-exe-final.png`。
+- headless：第 1–3 波 autoplay + bonustest + picklog 无错误；`--god --startwave=6`
+  25 敌人同屏；`--bosstest --maxbuild` 跑到第 5 波首领阶段切换。
+- 导出 `build/GeometryWar.exe`（128 MB）并经导出构建自截图确认中文 HUD。
+
+## 迭代 75 · 2026-11-13：V8 读感修正（5 条试玩反馈）
+
+详见 `docs/PLAY_V8.md`。逐条对应：
+
+1. **字体不好看** — 中文从"系统兜底 + 合成加粗"换成随包的 **Noto Sans SC**
+   Regular/Bold（`assets/fonts/`，2 个 OTF 共 16.9 MB）。西文 Bahnschrift 600→500。
+   OTF 不走 Godot 导入器，`UITheme._noto()` 直接 `FontFile.set_data()` 读字节。
+2. **卡面文字压到隔壁卡** — 根因是 `size` 在 `autowrap_mode` 之前赋值，Label
+   按未换行的整串把 width 撑到 345px（卡内宽 280px）且不再缩回。改为先开换行
+   再设尺寸 + `clip_text` 兜底。
+3. **小怪弹幕太密集** — 新增 `try_shoot()` 齐射闸门（250ms 内 `2+wave/4` 发，
+   上限 8），弹幕随波次而非枪手数上涨。刷怪池 gunner 权重收敛，单波生成量
+   56→40。实测波 14 同屏弹 25–30 → 1–15。
+4. **弹幕多时卡顿** — 敌弹 5 子节点+2 Gradient → 1 节点 0 子节点，弹体烘焙成
+   96×32 贴图（2 draw）；敌人/Boss 的 Area2D 退出 broadphase；LOD 阈值 28→22
+   且 dense 档再省内构/AO；`hit_stop` 90ms 节流。
+   实测 avg 24.0→**16.6ms**、p99 53.7→**22.2ms**、over33 12.6%→**0.4%**、
+   draw calls 1000→**570**。
+5. **未选奖励就自动下一波** — 协议卡去掉 10s 自动选择（`auto_seconds 10→0`），
+   一直停到玩家点击或按 1/2。
+
+### 验证
+- 截图：`_metrics/v22_proto.png`、`v22_proto_noto.png`、`v22_combat18.png`。
+- headless：波 1–4、8、14、18 与 `--bosstest`、`--pausetest`、`--drafttest` 均无脚本错误。
